@@ -61,7 +61,7 @@ Use the cheapest model that can do the step. Do not spawn agents for one or two 
 - Load order that works: the menu's `Load Game` button → `SelectNewSave` → `LoadGame` → `loadButton.button.onClick`. `sod.py load` does this with no mouse: about 27 s to the menu and 32 s to gameplay.
 - `Player.Update` also runs in the menu, and `Player.Instance` is not null there. To test gameplay, check `SessionData.Instance.startedGame`.
 - Deployed mods go to `%USERPROFILE%/AppData/LocalLow/ColePowered Games/Shadows of Doubt/Mods/<Name>/` (`ModSettings.txt` + `Code/`). Remove test mods from there when testing ends, so the user's game stays clean.
-- Workshop upload: `dev/tools/workshop/`. An upload is outward-facing: run it only on the user's request, and always through the Private guard. Test item `3834680272` is obsolete; the user can delete it.
+- Workshop upload: `dev/tools/workshop/`. An upload is outward-facing: run it only on the user's request, and always through the Private guard. Exception: `ws_update.py` keeps the public item `3841436986` public (user's decision, 2026-12-24). Test item `3834680272` is obsolete; the user can delete it.
 - `sod.py click` is not verified: in the last check the cursor did not reach the target. Do not rely on it.
 - If the user acts in the game window during a check, the result is not proof of the harness. Ask, and repeat the check alone.
 - Real Workshop mods load in dev runs too, and in-game tests must not change their settings. Do not build while the game is loading.

@@ -21,6 +21,7 @@ namespace SodExtender
         private static readonly List<GameObject> _hidden = new();
         private static float _nextCheck;
         private static bool _broken;
+        private static bool _wasVisible;
 
         /// <summary>Called every frame; adds the button once the Mods screen exists.</summary>
         internal static void Tick()
@@ -30,6 +31,7 @@ namespace SodExtender
             try
             {
                 EnsureButton();
+                CloseIfLeft();
             }
             catch (Exception ex)
             {
@@ -80,14 +82,27 @@ namespace SodExtender
             Rewire(go, "SOD Extender", OpenPanel);
         }
 
+        /// <summary>The player left the Mods screen another way (Esc): next time it must show the mod list again.</summary>
+        private static void CloseIfLeft()
+        {
+            var panel = FindPanel();
+            var visible = panel != null && panel.gameObject.activeInHierarchy;
+            if (_wasVisible && !visible) ClosePanel();
+            _wasVisible = visible;
+        }
+
         /// <summary>Turns a cloned game button into ours: no inherited actions, our label, our click.</summary>
         private static void Rewire(GameObject go, string label, Action onClick)
         {
             var bc = go.GetComponent<ButtonController>();
             var button = go.GetComponent<Button>();
-            for (var i = 0; i < button.onClick.GetPersistentEventCount(); i++)
-                button.onClick.SetPersistentListenerState(i, UnityEventCallState.Off);
-            button.onClick.RemoveAllListeners();
+            // A new event, not SetPersistentListenerState(Off): in this game a click still ran the copied "Back" action
+            // and threw the player out to the main menu.
+            button.onClick = new Button.ButtonClickedEvent();
+            // The copied hover highlight lost its image, and every hover threw. Without it the button makes its own.
+            var highlight = bc.additionalHighlightRect;
+            bc.additionalHighlightRect = null;
+            if (highlight != null && highlight.IsChildOf(go.transform)) UnityEngine.Object.DestroyImmediate(highlight.gameObject);
             bc.useAutomaticText = false;
             bc.text.text = label;
             button.onClick.AddListener((UnityAction)(() =>

@@ -2,7 +2,7 @@
 
 Usage: py dev/tools/workshop/ws_update.py "change note"      (the game must be up: sod.py launch; package-core before)
        py dev/tools/workshop/ws_update.py --check            (compiles the snippet, sends nothing)
-The Private guard of the dev bridge sets the item to Private in the same update; the user makes it public on Steam."""
+It does not touch the visibility: a public page stays public (user's decision, 2026-12-24)."""
 import re
 import sys
 import time
@@ -17,15 +17,16 @@ FOLDER = sod.BUILD / "packages" / "SodExtenderCore"
 PREVIEW = sod.ROOT / "dev" / "release" / "art" / "logo.png"
 DESCRIPTION = sod.ROOT / "dev" / "release" / "workshop-description.txt"
 
-START = '''ForcePrivateWorkshopUploads();
+START = '''var submit = HarmonyLib.AccessTools.Method(typeof(Steamworks.SteamUGC), "SubmitItemUpdate");
+var info = HarmonyLib.Harmony.GetPatchInfo(submit);
+if (info != null && info.Prefixes.Any(p => p.owner == "dev.sod.bridge.private")) throw new Exception("the Private guard is on in this session: restart the game");
 var h = Steamworks.SteamUGC.StartItemUpdate(new Steamworks.AppId_t(986130), new Steamworks.PublishedFileId_t(@ITEM@UL));
 if (!Steamworks.SteamUGC.SetItemTitle(h, @"@TITLE@")) throw new Exception("title");
 if (!Steamworks.SteamUGC.SetItemDescription(h, @"@DESC@")) throw new Exception("description");
 if (!Steamworks.SteamUGC.SetItemContent(h, @"@FOLDER@")) throw new Exception("content");
 if (!Steamworks.SteamUGC.SetItemPreview(h, @"@PREVIEW@")) throw new Exception("preview");
-var before = PrivateUploads;
 var call = Steamworks.SteamUGC.SubmitItemUpdate(h, @"@NOTE@");
-return "call=" + call.m_SteamAPICall + " guard=" + (PrivateUploads - before);'''
+return "call=" + call.m_SteamAPICall;'''
 
 STEAM_LOG = sod.STEAM.parent / "logs" / "workshop_log.txt"  # the game consumes the API result, so Steam's own log is the proof
 
@@ -52,9 +53,9 @@ def main() -> int:
     seen = STEAM_LOG.stat().st_size
     out = sod.run_snippet(start)
     print(out)
-    call = re.search(r"call=(\d+) guard=1", out)
+    call = re.search(r"call=(\d+)", out)
     if not call or call.group(1) == "0":
-        sod.die("the update did not start or the Private guard did not run")
+        sod.die("the update did not start")
     for _ in range(150):
         time.sleep(2)
         with STEAM_LOG.open("rb") as f:

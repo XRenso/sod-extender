@@ -64,6 +64,50 @@ public static class PanelTests
         Check(StatusPanel.FindPanel() == null, "panel is still there after Back");
     }
 
+    /// <summary>What the mouse does: hover, click, leave. onClick.Invoke() alone missed the 0.4.0 bug.</summary>
+    private static void MouseClick(GameObject target)
+    {
+        var e = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
+            { button = UnityEngine.EventSystems.PointerEventData.InputButton.Left };
+        UnityEngine.EventSystems.ExecuteEvents.Execute(target, e, UnityEngine.EventSystems.ExecuteEvents.pointerEnterHandler);
+        UnityEngine.EventSystems.ExecuteEvents.Execute(target, e, UnityEngine.EventSystems.ExecuteEvents.pointerClickHandler);
+        if (target != null) UnityEngine.EventSystems.ExecuteEvents.Execute(target, e, UnityEngine.EventSystems.ExecuteEvents.pointerExitHandler);
+    }
+
+    public static IEnumerator TestMouseClickStaysOnModsScreen()
+    {
+        yield return WaitUntil(() => StatusPanel.FindButton() != null, 5f);
+        var menu = MainMenuController.Instance;
+        // In gameplay the menu is closed and takes no clicks: open it as the pause menu.
+        var opened = !menu.mainMenuActive;
+        if (opened) menu.EnableMainMenu(true);
+        try
+        {
+            yield return Wait(1f);
+            menu.SetMenuComponent(MainMenuController.Component.mods);
+            yield return Wait(1f);
+            MouseClick(StatusPanel.FindButton().gameObject);
+            yield return Wait(1f);
+            Check(menu.currentComponent.component == MainMenuController.Component.mods, "the button left the Mods screen: " + menu.currentComponent.component);
+            Check(StatusPanel.FindPanel() != null, "the button did not open the panel");
+            foreach (var b in StatusPanel.FindPanel().GetComponentsInChildren<ButtonController>(false))
+            {
+                b.OnPointerEnter(new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)); // threw in 0.4.0
+                b.OnPointerExit(new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current));
+            }
+            MouseClick(StatusPanel.FindPanel().Find("ButtonArea/Back").gameObject);
+            yield return Wait(1f);
+            Check(StatusPanel.FindPanel() == null, "Back did not close the panel");
+            Check(menu.currentComponent.component == MainMenuController.Component.mods, "Back of the panel left the Mods screen");
+        }
+        finally
+        {
+            menu.SetMenuComponent(MainMenuController.Component.mainMenuButtons);
+            if (opened) menu.EnableMainMenu(false);
+        }
+        yield return Wait(1f);
+    }
+
     public static IEnumerator TestGameModsScreenIntact()
     {
         var host = StatusPanel.FindModsPanel();

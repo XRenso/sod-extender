@@ -223,4 +223,15 @@ User request: install as easily as CatCar Lib (Workshop item 3821506701, subscri
 
 **Releases.** `sod.py release` makes a DRAFT GitHub release from the pushed commit: zip, SHA-256, notes from `dev/release/RELEASE-<version>.md`. It refuses uncommitted changes, an unpushed commit and an existing version. GitHub Actions cannot build it: the build needs the game's files. `dev/release/art/make_art.py` draws the logo (Workshop preview) and the banner (README, social preview).
 
-**Published 2026-12-23 (user request).** Workshop item `3841436986` updated to 0.4.0 with `dev/tools/workshop/ws_update.py` (new title, description, logo; still Private). Steam's `logs/workshop_log.txt`: "Upload finished … : OK". The game consumes the Steam API result, so the script reads that log. GitHub: code pushed, release `v0.4.0` as Latest.
+**Published 2026-12-23 (user request).** Workshop item `3841436986` updated to 0.4.0 with `dev/tools/workshop/ws_update.py` (new title, description, logo; uploaded as Private, then the user made it public the same day). Steam's `logs/workshop_log.txt`: "Upload finished … : OK". The game consumes the Steam API result, so the script reads that log. GitHub: code pushed, release `v0.4.0` as Latest.
+
+## 0.4.1: the panel button (2026-12-24)
+- **Bug (user report):** a click on "SOD Extender" switched the menu to the main screen; the panel opened behind it. Reproduced with a real pointer click. `SetPersistentListenerState(Off)` does not stop the copied `Interface.SetMenuComponent` action in this game. Fix: `Rewire` gives the clone a new `ButtonClickedEvent`. The old tests used `onClick.Invoke()` and did not look at the menu screen.
+- **Hover errors:** the clone copied the Back button's highlight object without its image, so each hover and leave threw `NullReferenceException` in `ButtonController.UpdateAdditionalHighlight`. Fix: `Rewire` removes the copied highlight.
+- `CloseIfLeft`: leaving the Mods screen with Esc closes our panel.
+- Test: `PanelTests.TestMouseClickStaysOnModsScreen` (hover, click, panel Back).
+- **SOD Performance 1.0.0:** loads and runs with 0.4.0. All 82 errors in that run's log were our hover bug, none from the mod.
+- `ws_update.py` no longer sets the item to Private: the page keeps its visibility (user's decision). It stops if the Private guard is on in the same game session.
+- **Launch option typed into Steam:** works (27 s to the title screen, core from the Workshop).
+
+**CatCar Lib 0.1.17 (2026-12-24 00:00)**, compared with 0.1.16: only `CatCarLib.Mod.dll` grew (31 to 61 KB). New: a "Mod status" menu page, a patch guard that turns a mod off after 3 errors and unpatches after 5 s of calm, load order from the game's mod list, a "restart required" mark, `mod-status.json`. The package format is the same (`Schema` 1), and we still recognise its item by `CatCarLib.Mod.dll`.
