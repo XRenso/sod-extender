@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import json
 import msvcrt
 import os
@@ -48,6 +49,8 @@ BRIDGE_PROJECT = ROOT / "dev" / "SodDevBridge" / "SodDevBridge.csproj"
 EXTENDER_PROJECT = ROOT / "extender" / "SodExtender" / "SodExtender.csproj"
 LOADER_PROJECT = ROOT / "extender" / "SodExtender.Loader" / "SodExtender.Loader.csproj"
 LOCAL_MODS = GAME_DATA / "Mods"
+BEPINEX_CFG = "BepInEx/config/BepInEx.cfg"
+SOD_COMMON = BUILD / "parked" / "SODCommon"
 TESTS_DIR = ROOT / "dev" / "tests" / "ingame"
 OFFLINE_PROJECT = ROOT / "dev" / "tests" / "offline" / "SodOfflineTests.csproj"
 PREFS_KEY = r"Software\ColePowered Games\Shadows of Doubt"
@@ -232,11 +235,14 @@ def deploy(project: Path) -> None:
     is_mod = project.parent.parent == MODS
     if is_mod:
         root = LOCAL_MODS / project.stem
-        target = root / "Code"
+        manifest = project.parent / "workshop-loader.json"  # a BepInEx plugin mod (CatCar Lib layout)
+        target = root / ("plugins" if manifest.exists() else "Code")
         root.mkdir(parents=True, exist_ok=True)
         settings = root / "ModSettings.txt"
         if not settings.exists():  # The game owns this file after creation: it stores enabled and load order.
             settings.write_text(json.dumps(mod_settings(project.parent), indent=1), encoding="utf-8")
+        if manifest.exists():
+            shutil.copy2(manifest, root / manifest.name)
     elif project == EXTENDER_PROJECT:
         # The core is not a BepInEx plugin: the loader finds it in plugins/SodExtender/core (see core_json()).
         target = PLUGINS / "SodExtender" / "core"
@@ -253,7 +259,8 @@ def deploy(project: Path) -> None:
         if (src / name).exists():
             shutil.copy2(src / name, target / name)
     if project == EXTENDER_PROJECT:
-        (target / "core.json").write_text(core_json(), encoding="utf-8")
+        write_tree(core_files(), target)
+        write_tree(common_files(), ROOT / "BepInEx" / "SodExtender")
 
 
 def core_versions() -> tuple:
@@ -297,10 +304,14 @@ def cmd_launch(a) -> int:
     (BRIDGE / "response.json").unlink(missing_ok=True)
     (BRIDGE / "request.json").unlink(missing_ok=True)
     subprocess.Popen([str(STEAM), "-applaunch", APP_ID, *DEV_SCREEN, "--sod-dev"])
+    return wait_for_bridge(a.timeout)
+
+
+def wait_for_bridge(timeout: int) -> int:
     started = time.time()
     seen = False
     # A game update regenerates the interop assemblies, which takes about 100 s.
-    while time.time() - started < a.timeout:
+    while time.time() - started < timeout:
         time.sleep(1.5)
         running = game_running()
         seen = seen or running
@@ -318,8 +329,51 @@ def cmd_launch(a) -> int:
             print(f"up in {time.time() - started:.0f}s scene={data.get('scene')} plugins={data.get('plugins')}")
             print_log(errors_only=True, tail=20)
             return 0
-    die(f"the bridge did not answer in {a.timeout} s. Read: sod.py log --tail 40")
+    die(f"the bridge did not answer in {timeout} s. Read: sod.py log --tail 40")
     return 2
+
+
+GAME_FILES = ("Shadows of Doubt.exe", "GameAssembly.dll", "UnityPlayer.dll", "UnityCrashHandler64.exe", "baselib.dll",
+              "NVUnityPlugin.dll", "nvngx_dlss.dll")
+
+
+def cmd_clean_install(a) -> int:
+    """A new player's first start, on a separate full copy of the vanilla game (1.4 GB in dev/build/clean): the packed Workshop
+    item, its launch script, no BepInEx before. The real game folder is not touched. Run package-core first; then kill."""
+    global BRIDGE, BEPINEX_LOG
+    if game_running():
+        die("the game is running. Run: sod.py kill")
+    item = BUILD / "packages" / "SodExtenderCore"
+    if not item.exists():
+        die("run sod.py package-core first")
+    steamapps = BUILD / "clean" / "steamapps"
+    game = steamapps / "common" / "Shadows of Doubt"
+    shutil.rmtree(steamapps, ignore_errors=True)
+    game.mkdir(parents=True)
+    for name in GAME_FILES:
+        shutil.copy2(ROOT / name, game / name)
+    shutil.copytree(ROOT / "Shadows of Doubt_Data", game / "Shadows of Doubt_Data")
+    (game / "steam_appid.txt").write_text(APP_ID)
+    content = steamapps / "workshop" / "content" / APP_ID
+    item_id = re.search(r'"(\d{10})"', (LOADER_PROJECT.parent / "Loader.cs").read_text(encoding="utf-8")).group(1)
+    for mod in (ROOT.parents[1] / "workshop" / "content" / APP_ID).iterdir():  # the subscribed mods
+        if mod.is_dir() and mod.name != item_id:
+            shutil.copytree(mod, content / mod.name)
+    shutil.copytree(item, content / item_id)
+    bridge = game / "BepInEx" / "plugins" / "SodDevBridge"  # keeps the game silent
+    bridge.mkdir(parents=True)
+    shutil.copy2(PLUGINS / "SodDevBridge" / "SodDevBridge.dll", bridge)
+    BRIDGE = game / "dev" / "bridge"
+    BRIDGE.mkdir(parents=True)
+    BEPINEX_LOG = game / "BepInEx" / "LogOutput.log"
+    snapshot_prefs()
+    # The launch option from workshop-description.txt, with %command% filled in the way Steam does it.
+    script = rf"..\..\workshop\content\{APP_ID}\{item_id}\SodExtender-Steam.cmd"
+    command = " ".join([f'"{game / PROCESS}"', *DEV_SCREEN, "--sod-dev"])
+    subprocess.Popen(rf'"C:\Windows\System32\cmd.exe" /d /s /c ""{script}" {command}"', cwd=game)
+    code = wait_for_bridge(a.timeout)
+    print_log(grep="SOD Extender|Loading \\[")
+    return code
 
 
 LAUNCH_LOGS = BUILD / "launch-logs"
@@ -882,57 +936,124 @@ def cmd_new_mod(a) -> int:
     return 0
 
 
-def cmd_package_extender(a) -> int:
-    """Create the player's install archive: unpack it into the game folder. Nothing is uploaded.
-    It has no generated interop, so a new game version cannot get stale wrappers."""
-    if run_dotnet_build(EXTENDER_PROJECT) != 0 or run_dotnet_build(LOADER_PROJECT) != 0:
-        return 1
-    version = core_versions()[0]
-    out = BUILD / "packages" / f"SodExtender-{version}.zip"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    entries = [ROOT / n for n in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version")]
-    # No BepInEx/unity-libs: those are Unity's own libraries, not ours to redistribute.
-    # BepInEx downloads them on the first start (UnityBaseLibrariesSource default).
+def runtime_files() -> dict:
+    """What an install puts into the game folder: {relative path: source file or bytes}. The zip and the Workshop item share it.
+    No generated interop (a new game version must not get stale wrappers) and no BepInEx/unity-libs: those are Unity's
+    own libraries, not ours to redistribute. BepInEx downloads them on the first start."""
+    files: dict = {n: ROOT / n for n in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version")}
     for folder in (RUNTIME, CORE):
-        entries += [p for p in folder.rglob("*") if p.is_file()]
-    missing = [str(p) for p in entries[:3] if not p.exists()]
+        files.update({p.relative_to(ROOT).as_posix(): p for p in sorted(folder.rglob("*")) if p.is_file()})
+    ours = "BepInEx/plugins/SodExtender"
+    release = ROOT / "dev" / "release"
+    files[f"{ours}/SodExtender.Loader.dll"] = BUILD / "SodExtender.Loader" / "SodExtender.Loader.dll"
+    files.update({f"{ours}/core/{n}": v for n, v in core_files().items()})
+    files.update({f"BepInEx/SodExtender/{n}": v for n, v in common_files().items()})
+    files[f"{ours}/LICENSE.txt"] = ROOT / "LICENSE"
+    files[f"{ours}/THIRD-PARTY-NOTICES.txt"] = release / "THIRD-PARTY-NOTICES.txt"
+    # No log window: a click in it froze the game (extender-v1.md "Console freeze"). BepInEx adds its other settings itself.
+    files[BEPINEX_CFG] = b"[Logging.Console]\r\n\r\nEnabled = false\r\n"
+    files["SodExtender-README.txt"] = release / "README.txt"
+    files.update({f"{ours}/licenses/{p.name}": p for p in sorted((release / "licenses").glob("*.txt"))})
+    missing = [str(v) for v in files.values() if isinstance(v, Path) and not v.exists()]
     if missing:
         die(f"missing: {missing}")
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for path in entries:
-            z.write(path, path.relative_to(ROOT))
-        z.write(BUILD / "SodExtender.Loader" / "SodExtender.Loader.dll", "BepInEx/plugins/SodExtender/SodExtender.Loader.dll")
-        z.write(BUILD / "SodExtender" / "SodExtender.dll", "BepInEx/plugins/SodExtender/core/SodExtender.dll")
-        z.writestr("BepInEx/plugins/SodExtender/core/core.json", core_json())
-        z.write(ROOT / "LICENSE", "BepInEx/plugins/SodExtender/LICENSE.txt")
-        z.write(ROOT / "dev" / "release" / "THIRD-PARTY-NOTICES.txt", "BepInEx/plugins/SodExtender/THIRD-PARTY-NOTICES.txt")
-        z.write(ROOT / "dev" / "release" / "README.txt", "SodExtender-README.txt")
-        for lic in sorted((ROOT / "dev" / "release" / "licenses").glob("*.txt")):
-            z.write(lic, f"BepInEx/plugins/SodExtender/licenses/{lic.name}")
-        names = z.namelist()
-    bad = [n for n in names if "unity-libs" in n or n.startswith(("BepInEx/interop", "BepInEx/config", "BepInEx/plugins/SodDevBridge"))]
+    bad = [n for n in files if n != BEPINEX_CFG and ("unity-libs" in n or n.startswith(("BepInEx/interop", "BepInEx/config", "BepInEx/plugins/SodDevBridge")))]
     if bad:
-        out.unlink()
-        die(f"archive must not contain: {bad[:5]}")
-    print(f"{out} ({out.stat().st_size / 1024 ** 2:.1f} MB, {len(names)} files)")
+        die(f"a package must not contain: {bad[:5]}")
+    return files
+
+
+def core_files() -> dict:
+    return {"SodExtender.dll": BUILD / "SodExtender" / "SodExtender.dll", "core.json": core_json().encode()}
+
+
+def common_files() -> dict:
+    """SOD.Common: the core loads it only when a plugin mod needs it. Never put it under BepInEx/plugins."""
+    return {f"Compat/SODCommon/{n}": SOD_COMMON / n for n in ("SOD.Common.dll", "Castle.Core.dll", "UniverseLib.IL2CPP.Interop.dll")}
+
+
+def write_tree(files: dict, out: Path) -> None:
+    for name, source in files.items():
+        target = out / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(source, bytes):
+            target.write_bytes(source)
+        else:
+            shutil.copyfile(source, target)
+
+
+def cmd_package_extender(a) -> int:
+    """Create the player's install archive: unpack it into the game folder. Nothing is uploaded."""
+    if run_dotnet_build(EXTENDER_PROJECT) != 0 or run_dotnet_build(LOADER_PROJECT) != 0:
+        return 1
+    files = runtime_files()
+    out = BUILD / "packages" / f"SodExtender-{core_versions()[0]}.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, source in files.items():
+            if isinstance(source, bytes):
+                z.writestr(name, source)
+            else:
+                z.write(source, name)
+    print(f"{out} ({out.stat().st_size / 1024 ** 2:.1f} MB, {len(files)} files)")
     return 0
 
 
+def cmd_release(a) -> int:
+    """Create a DRAFT GitHub release from the pushed commit: the zip, its SHA-256 and dev/release/RELEASE-<version>.md.
+    Players see nothing until the draft is published by hand or with `gh release edit v<version> --draft=false --latest`."""
+    def git(*args) -> str:
+        return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+    version = core_versions()[0]
+    notes = ROOT / "dev" / "release" / f"RELEASE-{version}.md"
+    gh = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
+    if not notes.exists():
+        die(f"write {notes.relative_to(ROOT)} first")
+    if git("status", "--porcelain"):
+        die("there are uncommitted changes: the release must match a commit")
+    git("fetch", "--quiet", "origin")
+    head = git("rev-parse", "HEAD")
+    if head != git("rev-parse", "origin/main"):
+        die("HEAD is not origin/main: push first")
+    if subprocess.run([gh, "release", "view", f"v{version}"], cwd=ROOT, capture_output=True).returncode == 0:
+        die(f"release v{version} already exists")
+    if cmd_package_extender(a) != 0:
+        return 1
+    archive = BUILD / "packages" / f"SodExtender-{version}.zip"
+    checksum = archive.with_name(archive.name + ".sha256")
+    checksum.write_bytes(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n".encode())
+    return subprocess.run([gh, "release", "create", f"v{version}", str(archive), str(checksum), "--draft", "--target", head,
+                           "--title", f"SOD Extender {version}", "--notes-file", str(notes)], cwd=ROOT).returncode
+
+
 def cmd_package_core(a) -> int:
-    """Create the Workshop item folder of the extender core (Core/, not Code/: mod discovery skips it). Nothing is uploaded."""
-    if run_dotnet_build(EXTENDER_PROJECT) != 0:
+    """Create the Workshop item folder. Core/ (not Code/: mod discovery skips it) updates every install.
+    Runtime/ and the launch scripts install the engine through a Steam launch option. Nothing is uploaded."""
+    if run_dotnet_build(EXTENDER_PROJECT) != 0 or run_dotnet_build(LOADER_PROJECT) != 0:
         return 1
     version, api = core_versions()
     out = BUILD / "packages" / "SodExtenderCore"
     shutil.rmtree(out, ignore_errors=True)
-    (out / "Core").mkdir(parents=True)
     settings = {"name": "SOD Extender", "version": version, "loadOrderValue": 0, "creator": "XRenso",
-                "summary": "Core of SOD Extender. Needs the one-time SOD Extender install (see the item page).", "enabled": True}
-    (out / "ModSettings.txt").write_text(json.dumps(settings, indent=1), encoding="utf-8")
-    shutil.copy2(BUILD / "SodExtender" / "SodExtender.dll", out / "Core" / "SodExtender.dll")
-    (out / "Core" / "core.json").write_text(core_json(), encoding="utf-8")
-    shutil.copy2(ROOT / "LICENSE", out / "Core" / "LICENSE.txt")
-    print(f"{out} (core {version}, api {api})")
+                "summary": "Loads code mods from the Steam Workshop. Needs one line in the Steam launch options (see the item page).",
+                "enabled": True}
+    files: dict = {"ModSettings.txt": json.dumps(settings, indent=1).encode()}
+    files.update({f"Core/{n}": v for n, v in {**core_files(), **common_files()}.items()})
+    files["Core/LICENSE.txt"] = ROOT / "LICENSE"
+    runtime = runtime_files()
+    files.update({f"Runtime/{n}": v for n, v in runtime.items()})
+    # The scripts copy Runtime/ again when this text changes. The core is left out: it updates from Core/.
+    digest = hashlib.sha256()
+    for name, source in sorted(runtime.items()):
+        if "/SodExtender/core/" not in name:
+            digest.update(name.encode() + (source if isinstance(source, bytes) else source.read_bytes()))
+    files["Runtime/sodextender-engine.txt"] = digest.hexdigest().encode()
+    launcher = ROOT / "extender" / "launcher"
+    for name, eol in (("SodExtender-Steam.cmd", b"\r\n"), ("SodExtender-Steam.sh", b"\n")):
+        files[name] = (launcher / name).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", eol)
+    write_tree(files, out)
+    size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file()) / 1024 ** 2
+    print(f"{out} (core {version}, api {api}, {size:.0f} MB, {len(files)} files)")
     return 0
 
 
@@ -970,6 +1091,8 @@ def main() -> int:
     s = sub.add_parser("reload", help="build, kill, deploy, launch")
     s.add_argument("names", nargs="*"); s.add_argument("--timeout", type=int, default=300)
     s.set_defaults(fn=cmd_reload)
+    s = sub.add_parser("clean-install", help="first start of a new player, on a copy of the vanilla game (package-core first)")
+    s.add_argument("--timeout", type=int, default=400); s.set_defaults(fn=cmd_clean_install)
     sub.add_parser("kill", help="close the game, restore user screen prefs").set_defaults(fn=cmd_kill)
     sub.add_parser("status", help="bridge ping: scene, frame, plugins").set_defaults(fn=cmd_status)
     sub.add_parser("menu", help="pass the title screen, wait for the main menu (takes focus once)").set_defaults(fn=cmd_menu)
@@ -1001,6 +1124,7 @@ def main() -> int:
     s.add_argument("name"); s.add_argument("--author", default="dev"); s.set_defaults(fn=cmd_new_mod)
     s = sub.add_parser("package", help="create a Workshop-ready mod folder (no upload)")
     s.add_argument("name"); s.set_defaults(fn=cmd_package)
+    sub.add_parser("release", help="create a DRAFT GitHub release from the pushed commit (publish it by hand)").set_defaults(fn=cmd_release)
     sub.add_parser("package-extender", help="create the player's install archive (no upload)").set_defaults(fn=cmd_package_extender)
 
     a = ap.parse_args()

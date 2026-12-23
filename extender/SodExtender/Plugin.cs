@@ -11,7 +11,7 @@ namespace SodExtender
     /// picks this DLL (bundled or from the Workshop) and calls <see cref="Start"/>. See extender-v1.md "Core from the Workshop".</summary>
     public static class Plugin
     {
-        public const string Version = "0.3.0";
+        public const string Version = "0.4.0";
 
         /// <summary>The loader contract: Start(BasePlugin). Change only with a new loader; core.json "api" must match.</summary>
         public const int ApiMajor = 1;
@@ -39,6 +39,11 @@ namespace SodExtender
             DeferUnpatch = host.Config.Bind("Guard", "DeferUnpatch", true,
                 "Remove the patches of a mod turned off at run time only after 5 s of calm gameplay, not at once. " +
                 "An immediate unpatch during a save load could freeze the game. Set false for the old behaviour.").Value;
+            ConsoleWindow.Apply(host.Log, host.Config.Bind("Console", "Show", false,
+                "Show the black BepInEx log window. The log file is written either way. Works from the next start.").Value);
+            if (host.Config.Bind("Compat", "PluginMods", true,
+                    "Load Workshop and local mods that are ordinary BepInEx plugins (made for CatCar Lib: workshop-loader.json).").Value)
+                PluginMods.Init(host.Log, Setting(host, "WorkshopItemId"), Setting(host, "DirOverride"));
             new Harmony("sod.extender").PatchAll(typeof(Plugin).Assembly);
             ClassInjector.RegisterTypeInIl2Cpp<ExtenderBehaviour>();
             var go = new GameObject("SodExtender");
@@ -47,6 +52,10 @@ namespace SodExtender
             go.AddComponent<ExtenderBehaviour>();
             host.Log.LogInfo($"SOD Extender {Version} ready (core: {Source})");
         }
+
+        /// <summary>A [Core] setting that the loader has already bound.</summary>
+        private static string Setting(BasePlugin host, string key)
+            => host.Config.TryGetEntry<string>("Core", key, out var entry) ? entry.Value.Trim() : "";
     }
 
     /// <summary>Runs when the game has finished listing local, mod.io and Workshop mods.</summary>

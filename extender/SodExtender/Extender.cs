@@ -21,6 +21,8 @@ namespace SodExtender
         public ModState State { get; internal set; }
         public string Error { get; internal set; }
         public SodMod Instance { get; internal set; }
+        /// <summary>True: a BepInEx plugin mod (see PluginMods). It has no Instance, events, save data or run-time guard.</summary>
+        public bool IsPlugin { get; internal set; }
         /// <summary>The mod's settings (same object as SodMod.Config). Null if the mod failed to load.</summary>
         public BepInEx.Configuration.ConfigFile Config { get; internal set; }
     }
@@ -77,6 +79,22 @@ namespace SodExtender
             FindConflicts();
             WriteReport();
         }
+
+        internal static void AddResolveFolder(string folder) => _codeDirs.Add(folder);
+
+        /// <summary>Lists a BepInEx plugin mod in the report and the panel. error null = loaded.</summary>
+        internal static void AddPluginMod(string name, string directory, string error, BepInEx.Configuration.ConfigFile config)
+        {
+            _mods.Add(new ModRecord
+            {
+                Name = name, Key = ModConfig.UniqueKey(name, directory, _keys), Directory = directory, IsPlugin = true,
+                State = error == null ? ModState.Loaded : ModState.Failed, Error = error, Config = config,
+            });
+            if (error == null) _log.LogInfo($"Loaded plugin mod {name}");
+            else _log.LogError($"Plugin mod {name} is off: {error}");
+        }
+
+        internal static void PluginModsDone() => WriteReport();
 
         private static void LoadMod(string name, string directory, string code)
         {

@@ -1,11 +1,51 @@
-# SOD Extender
+<p align="center">
+  <img src="dev/release/art/banner.png" alt="SOD Extender: code mods for Shadows of Doubt" width="100%">
+</p>
 
-A one-time install that lets **Shadows of Doubt** load code mods from the Steam Workshop — like REPENTOGON for Isaac. After the install, a code mod is a normal Workshop subscription and appears in the game's own Mods menu. Players never install BepInEx by hand.
+<p align="center">
+  <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3841436986"><img src="https://img.shields.io/badge/Steam_Workshop-subscribe-C8281C?style=flat-square&labelColor=17150F" alt="Steam Workshop"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/XRenso/sod-extender?style=flat-square&label=release&labelColor=17150F&color=D79A1E" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-E9E1CF?style=flat-square&labelColor=17150F" alt="MIT licence"></a>
+</p>
 
-**Players:** download the zip from [Releases](../../releases) and follow `SodExtender-README.txt` inside it.
+SOD Extender loads code mods for **Shadows of Doubt** from the Steam Workshop. Set it up once. After that every code mod is a normal Workshop subscription, and you turn it on and off in the game's own Mods menu. You never install BepInEx by hand.
 
-## For mod authors
-A code mod is a normal game mod folder (`ModSettings.txt`, optional data) plus a `Code/` folder with one DLL that has a `SodMod` subclass:
+## Install
+
+**From the Workshop (Windows)**
+
+1. Subscribe to [SOD Extender](https://steamcommunity.com/sharedfiles/filedetails/?id=3841436986) and wait for the download.
+2. In Steam, open Shadows of Doubt → Properties → General → Launch Options and paste:
+   ```
+   "C:\Windows\System32\cmd.exe" /d /s /c ""..\..\workshop\content\986130\3841436986\SodExtender-Steam.cmd" %command%"
+   ```
+3. Start the game from Steam. The first start takes 1–2 minutes longer and needs the internet once.
+
+**Linux / Steam Deck (Proton), not tested yet**
+
+Use this launch option instead:
+```
+bash "../../workshop/content/986130/3841436986/SodExtender-Steam.sh" %command%
+```
+
+**From the zip**
+
+Download `SodExtender-<version>.zip` from [Releases](../../releases/latest) and unpack it next to `Shadows of Doubt.exe`. Subscribe to the Workshop item too, and the extender updates itself.
+
+To check the install, open Mods in the main menu. The **SOD Extender** button shows which mods loaded, which failed and why.
+
+## Which mods work
+
+| Mod | Works | What you get |
+|---|---|---|
+| Made for SOD Extender (`Code/`) | yes | game events, settings, data in saves, failure isolation |
+| Made for CatCar Lib (`plugins/`) | yes, without CatCar Lib | loads as an ordinary BepInEx plugin; SOD.Common is included |
+
+Code mods are programs. They run with your user rights and without a sandbox. Install only mods you trust.
+
+## Make a mod
+
+A code mod is a normal game mod folder with `ModSettings.txt` and a `Code/` folder. `Code/` holds one DLL with a `SodMod` class:
 
 ```csharp
 public class Mod : SodMod
@@ -15,24 +55,34 @@ public class Mod : SodMod
 }
 ```
 
-The extender applies the mod's `[HarmonyPatch]` classes, then calls `OnLoad`. API: game events (`OnGameStarted`, `OnMainMenu`, `OnHourChanged`, `OnDayChanged`, `OnPauseChanged`), per-mod settings (`Config`, `Setting()`), per-save data (`SaveData`). A mod that fails is turned off and does not break other mods; methods patched by several mods are reported. Code mods run with no sandbox, with the player's rights.
+The extender applies the mod's `[HarmonyPatch]` classes, then calls `OnLoad`.
 
-Start a mod: `py dev/tools/sod.py new-mod Name`. Example: `mods/ExampleMod`.
+- **Events:** `OnGameStarted`, `OnMainMenu`, `OnHourChanged`, `OnDayChanged`, `OnPauseChanged`
+- **Settings:** `Config`, `Setting()`. On/off settings appear in the game's Mods screen
+- **Data in saves:** `SaveData`
+- **Failure isolation:** a mod that keeps throwing is turned off, the other mods keep working
+- **Conflicts:** the panel lists methods patched by more than one mod
 
-## Repository layout
+Create a mod with `py dev/tools/sod.py new-mod Name`, or start from [`mods/ExampleMod`](mods/ExampleMod). Add the Workshop item to your mod's Required Items.
+
+An existing BepInEx plugin works without changes: put its DLLs in `plugins/` and add a `workshop-loader.json` ([example](mods/TestPluginMod)). It gets no `SodMod` API and no failure isolation at run time.
+
+## Work on the extender
+
+The repository lives inside the Steam game folder, and `.gitignore` lets in only our files. A build needs the game with BepInEx 6.0.0-be.788.
+
 | Path | What |
 |---|---|
-| `extender/SodExtender/` | the extender (BepInEx 6 IL2CPP plugin, net6.0) |
-| `mods/` | example mod and `Test*` failure fixtures for the in-game tests |
-| `dev/tools/sod.py` | CLI: build, deploy, launch, test, package |
-| `dev/tests/` | offline tests (`sod.py unit`, no game) and in-game tests |
-| `dev/SodDevBridge/` | dev-only plugin for automated testing, never shipped |
-| `dev/design/extender-v1.md` | design notes and verified game facts |
-| `dev/release/` | player README, licence notices, release notes |
+| `extender/SodExtender/` | the core: finds, loads and isolates mods; the mod API |
+| `extender/SodExtender.Loader/` | the small BepInEx plugin that picks the newest core |
+| `extender/launcher/` | the scripts behind the Steam launch option |
+| `mods/` | the example mod and `Test*` fixtures |
+| `dev/tools/sod.py` | the CLI: build, launch, test, package, release |
+| `dev/tests/` | offline and in-game tests |
+| `dev/design/extender-v1.md` | design and verified facts about the game |
 
-The repository lives inside the Steam game folder; `.gitignore` is a whitelist of our files only. Building needs the game with BepInEx 6.0.0-be.788 installed (references come from `BepInEx/` and `dotnet/`).
-
-Tested with Shadows of Doubt v42.04 (Steam build 24616330) on Windows.
+Tested on Windows with Shadows of Doubt v42.04 (Steam build 26483926).
 
 ## Licence
-MIT, see [LICENSE](LICENSE). The release zip also bundles BepInEx and the .NET runtime under their own licences: see [THIRD-PARTY-NOTICES](dev/release/THIRD-PARTY-NOTICES.txt). Not affiliated with ColePowered Games.
+
+MIT, see [LICENSE](LICENSE). The packages include BepInEx, the .NET runtime and SOD.Common under their own licences: see [THIRD-PARTY-NOTICES](dev/release/THIRD-PARTY-NOTICES.txt). Not affiliated with ColePowered Games.

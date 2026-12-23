@@ -93,7 +93,8 @@ public static class PanelTests
         var entry = (BepInEx.Configuration.ConfigEntry<bool>)Extender.Mods.First(m => m.Name == "ExampleMod").Config["General", "EnabledLogLine"];
         var start = entry.Value;
         yield return OpenPanel();
-        var toggle = StatusPanel.FindPanel().GetComponentsInChildren<ButtonController>(true).First(b => b.name == "Toggle");
+        var toggle = StatusPanel.FindPanel().GetComponentsInChildren<ButtonController>(true)
+            .First(b => b.name == "Toggle" && b.text.text.Contains("EnabledLogLine")); // never touch another mod's setting
         toggle.button.onClick.Invoke();
         Check(entry.Value == !start, "toggle did not flip the setting");
         Check(toggle.text.text.EndsWith(start ? "OFF" : "ON"), "toggle label not updated: " + toggle.text.text);

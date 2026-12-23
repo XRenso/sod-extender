@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TestPluginMod</AssemblyName>
+    <RootNamespace>TestPluginMod</RootNamespace>
+    <OutputType>Library</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src\**\*.cs" />
+    <!-- SOD.Common 2.1.5, the copy that ships with the extender core. -->
+    <Reference Include="$(GameDir)dev\build\parked\SODCommon\SOD.Common.dll" Private="false" />
+  </ItemGroup>
+</Project>

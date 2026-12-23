@@ -8,6 +8,7 @@ Talk to the user in **Russian**, in STE style (skill `ste-ru`). Keep reports to 
 | Path | What | Who edits |
 |---|---|---|
 | `extender/SodExtender/` | the extender: mod discovery, load, isolation (`PatchGuard`), overlap report, mod API (`SodMod`) | us |
+| `extender/launcher/` | the Steam launch option scripts; check with `dev/tools/launcher-check.py` and `sod.py clean-install` (run `package-core` first) | us |
 | `mods/<Name>/` | a mod: `src/`, `tests/`, `manifest.json`, `README.md`. `Test*` mods are failure fixtures for `ExtenderTests`: deploy them only for that test, never ship | us |
 | `dev/design/extender-v1.md` | extender design, verified facts, milestones | us |
 | `dev/tools/sod.py` | the CLI for everything | us |
@@ -50,7 +51,7 @@ Use the cheapest model that can do the step. Do not spawn agents for one or two 
 | Open-ended design, new systems, bugs cheaper agents failed on | `sod-designer` | Opus |
 
 ## Known environment facts
-- Steam app 986130, build 24616330. BepInEx 6.0.788, SOD.Common 2.1.5, plugin target `net6.0`.
+- Steam app 986130, build 26483926. BepInEx 6.0.788, SOD.Common 2.1.5, plugin target `net6.0`.
 - .NET SDK 8.0.427 is in `%LOCALAPPDATA%/Microsoft/dotnet` and is not on PATH; `sod.py` finds it. Builds use the runtime in `dotnet/` as references, so they need no NuGet package.
 - ilspycmd 9.1 is pinned in `dev/toolchain/ilspy`; newer versions need a newer SDK.
 - Logs: `BepInEx/LogOutput.log` and `%USERPROFILE%/AppData/LocalLow/ColePowered Games/Shadows of Doubt/Player.log`. Both are rewritten on each start.
@@ -63,4 +64,5 @@ Use the cheapest model that can do the step. Do not spawn agents for one or two 
 - Workshop upload: `dev/tools/workshop/`. An upload is outward-facing: run it only on the user's request, and always through the Private guard. Test item `3834680272` is obsolete; the user can delete it.
 - `sod.py click` is not verified: in the last check the cursor did not reach the target. Do not rely on it.
 - If the user acts in the game window during a check, the result is not proof of the harness. Ask, and repeat the check alone.
+- Real Workshop mods load in dev runs too, and in-game tests must not change their settings. Do not build while the game is loading.
 - To disable all mods for one session without uninstalling: set `enabled = false` in `doorstop_config.ini`.

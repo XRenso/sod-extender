@@ -1,0 +1,26 @@
+name: Problem
+description: The game does not start, a mod does not load, or something breaks
+labels: [bug]
+body:
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install SOD Extender?
+      options: [Steam Workshop + launch option, Zip from GitHub, Not sure]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: SOD Extender version
+      description: Line "SOD Extender ... ready" in BepInEx/LogOutput.log
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw. Name the mods that were on.
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drag BepInEx/LogOutput.log from the game folder here. It can contain your Windows user name.

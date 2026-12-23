@@ -1,0 +1,9 @@
+name: Idea
+description: Something the extender or the mod API should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you need, and for which mod?
+    validations: { required: true }

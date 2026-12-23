@@ -23,6 +23,13 @@ This archive also contains, UNMODIFIED, the BepInEx 6.0.0-be.788 IL2CPP distribu
   SemanticVersioning.dll                   MIT        https://github.com/adamreeve/semver.net
   StableNameDotNet, WasmDisassembler       MIT        part of https://github.com/SamboyCoding/Cpp2IL
 
+SOD.Common (BepInEx/SodExtender/Compat/SODCommon, Workshop: Core/Compat/SODCommon) is included,
+UNMODIFIED, for mods that need it:
+
+  SOD.Common 2.1.5 (SOD.Common.dll)         MIT        https://github.com/Ven0maus/SOD.Common
+  UniverseLib (UniverseLib.IL2CPP.Interop)  LGPL-2.1   https://github.com/yukieiji/UniverseLib
+  Castle.Core (Castle.Core.dll)             Apache-2.0 https://github.com/castleproject/Core
+
 The full licence texts are in the "licenses" folder next to this file. Il2CppInterop is
 LGPL-3.0, which builds on the GNU GPL v3: its text is in licenses/GPL-3.0.txt.
 The dotnet/ folder is the official .NET 6 runtime as Microsoft distributes it.

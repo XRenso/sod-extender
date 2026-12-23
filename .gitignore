@@ -5,6 +5,7 @@
 !/Directory.Build.props
 !/LICENSE
 !/README.md
+!/.github/
 !/.claude/
 /.claude/settings.local.json
 !/dev/
