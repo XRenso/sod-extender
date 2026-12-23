@@ -80,6 +80,8 @@ The repository lives inside the Steam game folder, and `.gitignore` lets in only
 | `dev/tools/sod.py` | the CLI: build, launch, test, package, release |
 | `dev/tests/` | offline and in-game tests |
 
+Pull requests are welcome. [`AGENTS.md`](AGENTS.md) has the commands, the rules and the IL2CPP facts, for people and for AI tools.
+
 Tested on Windows with Shadows of Doubt v42.04 (Steam build 26483926).
 
 ## Licence

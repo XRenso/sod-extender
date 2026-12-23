@@ -1,6 +1,7 @@
 # Whitelist: this repo lives in the Steam game folder and tracks ONLY our files.
 /*
 !/.gitignore
+!/AGENTS.md
 !/Directory.Build.props
 !/LICENSE
 !/README.md
