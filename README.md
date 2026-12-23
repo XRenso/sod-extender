@@ -79,7 +79,6 @@ The repository lives inside the Steam game folder, and `.gitignore` lets in only
 | `mods/` | the example mod and `Test*` fixtures |
 | `dev/tools/sod.py` | the CLI: build, launch, test, package, release |
 | `dev/tests/` | offline and in-game tests |
-| `dev/design/extender-v1.md` | design and verified facts about the game |
 
 Tested on Windows with Shadows of Doubt v42.04 (Steam build 26483926).
 

@@ -6,7 +6,7 @@ using BepInEx.Logging;
 namespace SodExtender
 {
     /// <summary>The BepInEx log window could freeze the game: one click in it starts Windows' "QuickEdit" selection,
-    /// and then every log line blocks the thread that writes it. Proven 2026-12-23, see extender-v1.md "Console freeze".
+    /// and then every log line blocks the thread that writes it. Proven 2026-12-23.
     /// So the window is off by default, and a click in an open window no longer selects.</summary>
     internal static class ConsoleWindow
     {

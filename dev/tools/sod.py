@@ -367,7 +367,7 @@ def cmd_clean_install(a) -> int:
     BRIDGE.mkdir(parents=True)
     BEPINEX_LOG = game / "BepInEx" / "LogOutput.log"
     snapshot_prefs()
-    # The launch option from workshop-description.txt, with %command% filled in the way Steam does it.
+    # The launch option from the Workshop page, with %command% filled in the way Steam does it.
     script = rf"..\..\workshop\content\{APP_ID}\{item_id}\SodExtender-Steam.cmd"
     command = " ".join([f'"{game / PROCESS}"', *DEV_SCREEN, "--sod-dev"])
     subprocess.Popen(rf'"C:\Windows\System32\cmd.exe" /d /s /c ""{script}" {command}"', cwd=game)
@@ -950,7 +950,7 @@ def runtime_files() -> dict:
     files.update({f"BepInEx/SodExtender/{n}": v for n, v in common_files().items()})
     files[f"{ours}/LICENSE.txt"] = ROOT / "LICENSE"
     files[f"{ours}/THIRD-PARTY-NOTICES.txt"] = release / "THIRD-PARTY-NOTICES.txt"
-    # No log window: a click in it froze the game (extender-v1.md "Console freeze"). BepInEx adds its other settings itself.
+    # No log window: a click in it froze the game (see ConsoleWindow.cs). BepInEx adds its other settings itself.
     files[BEPINEX_CFG] = b"[Logging.Console]\r\n\r\nEnabled = false\r\n"
     files["SodExtender-README.txt"] = release / "README.txt"
     files.update({f"{ours}/licenses/{p.name}": p for p in sorted((release / "licenses").glob("*.txt"))})

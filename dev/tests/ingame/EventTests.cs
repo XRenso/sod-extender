@@ -6,8 +6,8 @@ using UnityEngine;
 using static SodDevBridge.Api;
 
 /// <summary>Needs fixtures TestEvents and TestThrowEvent deployed and a loaded save.
-/// Not covered here (need a second load or a new game inside one run); checked by hand 2026-11-17, see
-/// dev/design/extender-v1.md: OnMainMenu (another save loaded from play) and isNewGame=true.</summary>
+/// Not covered here (need a second load or a new game inside one run); checked by hand 2026-11-17:
+/// OnMainMenu (another save loaded from play) and isNewGame=true.</summary>
 public static class EventTests
 {
     private static List<string> Seen()

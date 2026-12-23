@@ -7,7 +7,7 @@ using BepInEx.Unity.IL2CPP;
 namespace SodExtender.Loader
 {
     /// <summary>The one BepInEx plugin of the extender. It picks a core (bundled, or from the Workshop item) and starts it.
-    /// Keep this file small: players get a new loader only with a new zip. See extender-v1.md "Core from the Workshop".</summary>
+    /// Keep this file small: players get a new loader only with a new zip.</summary>
     [BepInPlugin("sod.extender", "SOD Extender", LoaderVersion)]
     public class Loader : BasePlugin
     {

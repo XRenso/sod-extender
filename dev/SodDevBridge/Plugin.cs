@@ -163,7 +163,7 @@ namespace SodDevBridge
             PollRequest();
         }
 
-        /// <summary>The game must stay silent while Claude drives it. Kept in a separate
+        /// <summary>The game must stay silent while a tool drives it. Kept in a separate
         /// method so a missing FMOD type only disables mute, not the bridge.</summary>
         private static bool TryMute()
         {

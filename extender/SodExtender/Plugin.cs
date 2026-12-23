@@ -8,7 +8,7 @@ using UnityEngine;
 namespace SodExtender
 {
     /// <summary>The extender core. Not a BepInEx plugin itself: the loader (SodExtender.Loader, GUID sod.extender)
-    /// picks this DLL (bundled or from the Workshop) and calls <see cref="Start"/>. See extender-v1.md "Core from the Workshop".</summary>
+    /// picks this DLL (bundled or from the Workshop) and calls <see cref="Start"/>.</summary>
     public static class Plugin
     {
         public const string Version = "0.4.1";

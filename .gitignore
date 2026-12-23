@@ -1,13 +1,10 @@
 # Whitelist: this repo lives in the Steam game folder and tracks ONLY our files.
 /*
 !/.gitignore
-!/CLAUDE.md
 !/Directory.Build.props
 !/LICENSE
 !/README.md
 !/.github/
-!/.claude/
-/.claude/settings.local.json
 !/dev/
 /dev/bridge/
 /dev/build/
