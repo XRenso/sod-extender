@@ -222,3 +222,5 @@ User request: install as easily as CatCar Lib (Workshop item 3821506701, subscri
 - Skip Intro with `RemoveLogos = true` edits `Shadows of Doubt_Data/globalgamemanagers`. That is the mod's own behaviour. On the dev machine it is set to false.
 
 **Releases.** `sod.py release` makes a DRAFT GitHub release from the pushed commit: zip, SHA-256, notes from `dev/release/RELEASE-<version>.md`. It refuses uncommitted changes, an unpushed commit and an existing version. GitHub Actions cannot build it: the build needs the game's files. `dev/release/art/make_art.py` draws the logo (Workshop preview) and the banner (README, social preview).
+
+**Published 2026-12-23 (user request).** Workshop item `3841436986` updated to 0.4.0 with `dev/tools/workshop/ws_update.py` (new title, description, logo; still Private). Steam's `logs/workshop_log.txt`: "Upload finished … : OK". The game consumes the Steam API result, so the script reads that log. GitHub: code pushed, release `v0.4.0` as Latest.

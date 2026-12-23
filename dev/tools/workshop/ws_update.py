@@ -1,7 +1,7 @@
 """Updates the EXISTING Workshop item of the extender. Run it only when the user asks for an upload.
 
 Usage: py dev/tools/workshop/ws_update.py "change note"      (the game must be up: sod.py launch; package-core before)
-       py dev/tools/workshop/ws_update.py --check            (compiles the snippets, sends nothing)
+       py dev/tools/workshop/ws_update.py --check            (compiles the snippet, sends nothing)
 The Private guard of the dev bridge sets the item to Private in the same update; the user makes it public on Steam."""
 import re
 import sys
@@ -27,15 +27,7 @@ var before = PrivateUploads;
 var call = Steamworks.SteamUGC.SubmitItemUpdate(h, @"@NOTE@");
 return "call=" + call.m_SteamAPICall + " guard=" + (PrivateUploads - before);'''
 
-POLL = '''var call = new Steamworks.SteamAPICall_t(@CALL@UL);
-bool failed;
-if (!Steamworks.SteamUtils.IsAPICallCompleted(call, out failed)) return "running";
-var p = System.Runtime.InteropServices.Marshal.AllocHGlobal(64);
-var got = Steamworks.SteamUtils.GetAPICallResult(call, p, @SIZE@, 3404, out failed);
-var result = System.Runtime.InteropServices.Marshal.ReadInt32(p);
-var legal = System.Runtime.InteropServices.Marshal.ReadByte(p, 4);
-System.Runtime.InteropServices.Marshal.FreeHGlobal(p);
-return "done got=" + got + " failed=" + failed + " result=" + result + " needsLegalAgreement=" + legal;'''
+STEAM_LOG = sod.STEAM.parent / "logs" / "workshop_log.txt"  # the game consumes the API result, so Steam's own log is the proof
 
 
 def fill(text: str, **values) -> str:
@@ -53,22 +45,25 @@ def main() -> int:
     if f'"version": "{version}"' not in (FOLDER / "Core" / "core.json").read_text(encoding="utf-8"):
         sod.die("the package is old: run sod.py package-core")
     start = fill(START, ITEM=ITEM, TITLE=TITLE, DESC=description, FOLDER=FOLDER, PREVIEW=PREVIEW, NOTE=note)
-    poll = fill(POLL, SIZE=16)
     if note == "--check":
-        ok = all(sod.compile_snippet(s) for s in (start, poll.replace("@CALL@", "1")))
-        print("snippets compile" if ok else "COMPILE ERROR")
+        ok = bool(sod.compile_snippet(start))
+        print("snippet compiles" if ok else "COMPILE ERROR")
         return 0 if ok else 1
+    seen = STEAM_LOG.stat().st_size
     out = sod.run_snippet(start)
     print(out)
     call = re.search(r"call=(\d+) guard=1", out)
     if not call or call.group(1) == "0":
         sod.die("the update did not start or the Private guard did not run")
-    for _ in range(100):
-        time.sleep(3)
-        state = sod.run_snippet(poll.replace("@CALL@", call.group(1)))
-        if state != "running":
-            print(state, "(result 1 = OK)")
-            return 0 if "result=1 " in state else 1
+    for _ in range(150):
+        time.sleep(2)
+        with STEAM_LOG.open("rb") as f:
+            f.seek(seen if STEAM_LOG.stat().st_size >= seen else 0)  # Steam can start a new log file
+            new = f.read().decode("utf-8", "replace")
+        done = re.search(rf"Upload finished for workshop item {ITEM} : (.+)", new)
+        if done:
+            print(new.strip())
+            return 0 if done.group(1).strip() == "OK" else 1
     print("no result in 5 min: look at the item page. Do not start a second update")
     return 1
 
