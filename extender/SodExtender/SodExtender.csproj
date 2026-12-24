@@ -4,4 +4,8 @@
     <RootNamespace>SodExtender</RootNamespace>
     <OutputType>Library</OutputType>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- For WriteGuard. It ships with the .NET of BepInEx. -->
+    <Reference Include="$(GameDir)dotnet\Microsoft.Win32.Registry.dll" Private="false" />
+  </ItemGroup>
 </Project>

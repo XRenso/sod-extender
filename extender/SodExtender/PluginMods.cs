@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
@@ -68,16 +69,22 @@ namespace SodExtender
                     Extender.AddResolveFolder(folder);
                 }
 
+                var records = mods.ToDictionary(m => m, m => Extender.AddPluginMod(m.Name, m.Directory));
                 var chain = IL2CPPChainloader.Instance;
                 var errorsBefore = chain.DependencyErrors.Count;
-                if (folders.Count > 0) chain.LoadPlugins(folders.ToArray());
+                // Between the creation of a plugin and its Load(): the last moment before it patches.
+                Action<PluginInfo, Assembly, BasePlugin> guard = (info, assembly, _) => Guard(usable.FirstOrDefault(m => IsIn(m, info.Location)), assembly, records);
+                if (Plugin.GuardPluginMods) chain.PluginLoad += guard;
+                try { if (folders.Count > 0) chain.LoadPlugins(folders.ToArray()); }
+                finally { chain.PluginLoad -= guard; }
+                if (Plugin.GuardPluginMods) PatchGuard.ProtectNew();
                 var errors = chain.DependencyErrors.Skip(errorsBefore).ToList();
 
                 foreach (var mod in mods)
                 {
                     var plugin = mod.Error == null ? Loaded(mod, chain.Plugins.Values) : null;
                     var error = plugin != null ? null : mod.Error ?? Problem(mod, errors);
-                    Extender.AddPluginMod(mod.Name, mod.Directory, error, (plugin?.Instance as BasePlugin)?.Config);
+                    Extender.PluginModLoaded(records[mod], error, (plugin?.Instance as BasePlugin)?.Config);
                 }
                 Extender.PluginModsDone();
             }
@@ -100,12 +107,24 @@ namespace SodExtender
             folders.Insert(0, dir);
         }
 
-        private static PluginInfo Loaded(PluginMod mod, IEnumerable<PluginInfo> plugins)
+        /// <summary>A failure here must not stop the load of the mod.</summary>
+        private static void Guard(PluginMod mod, Assembly assembly, Dictionary<PluginMod, ModRecord> records)
         {
-            var root = Path.GetFullPath(mod.PluginsDirectory).TrimEnd('/', '\\') + Path.DirectorySeparatorChar;
-            return plugins.FirstOrDefault(p => p.Instance != null && p.Location != null &&
-                Path.GetFullPath(p.Location).StartsWith(root, StringComparison.OrdinalIgnoreCase));
+            if (mod == null) return;
+            try
+            {
+                PatchGuard.Register(assembly, records[mod], null);
+                PatchGuard.ProtectPatchMethods(assembly);
+            }
+            catch (Exception ex) { _log.LogWarning($"No guard on the plugin mod {mod.Name}: {ex.Message}"); }
         }
+
+        private static PluginInfo Loaded(PluginMod mod, IEnumerable<PluginInfo> plugins)
+            => plugins.FirstOrDefault(p => p.Instance != null && IsIn(mod, p.Location));
+
+        private static bool IsIn(PluginMod mod, string file)
+            => file != null && Path.GetFullPath(file).StartsWith(
+                Path.GetFullPath(mod.PluginsDirectory).TrimEnd('/', '\\') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>BepInEx logs the exact error of a plugin; dependency errors are also kept in a list.</summary>
         private static string Problem(PluginMod mod, List<string> errors)

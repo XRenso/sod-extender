@@ -23,6 +23,19 @@ namespace SodExtender
         public SodMod Instance { get; internal set; }
         /// <summary>True: a BepInEx plugin mod (see PluginMods). It has no Instance, events, save data or run-time guard.</summary>
         public bool IsPlugin { get; internal set; }
+        private readonly List<string> _blocked = new();
+        /// <summary>What the mod tried to do outside the game and could not. See WriteGuard.</summary>
+        public IReadOnlyList<string> Blocked { get { lock (_blocked) return _blocked.ToList(); } }
+        /// <summary>False: this action is already in the list.</summary>
+        internal bool AddBlocked(string action)
+        {
+            lock (_blocked)
+            {
+                if (_blocked.Count >= 50 || _blocked.Contains(action)) return false;
+                _blocked.Add(action);
+                return true;
+            }
+        }
         /// <summary>The mod's settings (same object as SodMod.Config). Null if the mod failed to load.</summary>
         public BepInEx.Configuration.ConfigFile Config { get; internal set; }
     }
@@ -84,16 +97,22 @@ namespace SodExtender
 
         internal static void AddResolveFolder(string folder) => _codeDirs.Add(folder);
 
-        /// <summary>Lists a BepInEx plugin mod in the report and the panel. error null = loaded.</summary>
-        internal static void AddPluginMod(string name, string directory, string error, BepInEx.Configuration.ConfigFile config)
+        /// <summary>Lists a BepInEx plugin mod in the report and the panel, before it loads.</summary>
+        internal static ModRecord AddPluginMod(string name, string directory)
         {
-            _mods.Add(new ModRecord
-            {
-                Name = name, Key = ModConfig.UniqueKey(name, directory, _keys), Directory = directory, IsPlugin = true,
-                State = error == null ? ModState.Loaded : ModState.Failed, Error = error, Config = config,
-            });
-            if (error == null) _log.LogInfo($"Loaded plugin mod {name}");
-            else _log.LogError($"Plugin mod {name} is off: {error}");
+            var record = new ModRecord { Name = name, Key = ModConfig.UniqueKey(name, directory, _keys), Directory = directory, IsPlugin = true };
+            _mods.Add(record);
+            return record;
+        }
+
+        /// <summary>error null = loaded.</summary>
+        internal static void PluginModLoaded(ModRecord record, string error, BepInEx.Configuration.ConfigFile config)
+        {
+            record.State = error == null ? ModState.Loaded : ModState.Failed;
+            record.Error = error;
+            record.Config = config;
+            if (error == null) _log.LogInfo($"Loaded plugin mod {record.Name}");
+            else _log.LogError($"Plugin mod {record.Name} is off: {error}");
         }
 
         internal static void PluginModsDone() => WriteReport();
@@ -111,9 +130,9 @@ namespace SodExtender
                 var assemblies = LoadDlls(name, code, out var taken);
                 var modTypes = assemblies.SelectMany(a => a.GetTypes())
                     .Where(t => t.IsSubclassOf(typeof(SodMod)) && !t.IsAbstract).ToList();
-                if (modTypes.Count == 0 && taken != null) throw new InvalidOperationException(taken);
+                if (modTypes.Count == 0 && taken != null) throw new ModLoadException(taken);
                 if (modTypes.Count != 1)
-                    throw new InvalidOperationException($"expected 1 SodMod class, found {modTypes.Count}");
+                    throw new ModLoadException($"expected 1 SodMod class, found {modTypes.Count}");
                 _modDlls[modTypes[0].Assembly] = record;
 
                 foreach (var assembly in assemblies)
@@ -138,18 +157,19 @@ namespace SodExtender
                 record.Instance = mod;
                 record.State = ModState.Loaded;
                 _log.LogInfo($"Loaded mod {name}");
+                Events.CatchUp(record);
             }
             catch (Exception ex)
             {
                 // Undo a partial load: a half-patched mod is worse than a missing mod.
-                var unpatch = TryUnpatch(harmony);
+                var unpatch = TryUnpatch(record, harmony);
                 var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
                 // Its own message does not name the missing DLL, the inner one does.
                 if (cause is ReflectionTypeLoadException types)
                     cause = types.LoaderExceptions.FirstOrDefault(e => e != null) ?? cause;
                 record.Config = null; // the .cfg file stays on disk, the object is dropped
                 record.State = ModState.Failed;
-                record.Error = cause.GetType().Name + ": " + cause.Message + unpatch;
+                record.Error = (cause is ModLoadException ? "" : cause.GetType().Name + ": ") + cause.Message + unpatch;
                 _log.LogError($"Mod {name} failed to load and is off: {cause}");
             }
         }
@@ -172,6 +192,7 @@ namespace SodExtender
                 var loaded = Loaded(dll.Name);
                 if (loaded == null)
                 {
+                    CheckApi(mod, path);
                     result.Add(Assembly.LoadFrom(path));
                     continue;
                 }
@@ -183,29 +204,50 @@ namespace SodExtender
             return result;
         }
 
+        /// <summary>Our own reason not to load a mod. The player sees the text without the exception name.</summary>
+        private sealed class ModLoadException : Exception { public ModLoadException(string message) : base(message) { } }
+
+        /// <summary>Throws when the DLL uses a part of the SodMod API that this version does not have.</summary>
+        private static void CheckApi(string mod, string path)
+        {
+            ApiUse use = null;
+            string problem = null;
+            try
+            {
+                use = ApiUse.Read(path, "SodExtender");
+                problem = use?.Problem(typeof(Extender).Assembly, Plugin.Version);
+            }
+            catch (Exception ex) { _log.LogWarning($"Mod {mod}: could not check its SOD Extender version: {ex.Message}"); } // the mod may still work
+            if (problem != null) throw new ModLoadException(problem);
+            if (use != null && use.IsNewer(Plugin.Version))
+                _log.LogWarning($"Mod {mod} is made for SOD Extender {use.BuiltWith.ToString(3)}, this is {Plugin.Version}: update SOD Extender if the mod does not work");
+        }
+
         private static Assembly Loaded(string name)
             => AppDomain.CurrentDomain.GetAssemblies()
                 .FirstOrDefault(a => !a.IsDynamic && string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
 
-        private static string TryUnpatch(Harmony harmony)
+        /// <summary>harmony is null for a plugin mod: its patches are found by its DLLs.</summary>
+        private static string TryUnpatch(ModRecord record, Harmony harmony)
         {
             try
             {
-                harmony.UnpatchSelf();
+                harmony?.UnpatchSelf();
+                PatchGuard.RemovePatches(record);
                 return "";
             }
             catch (Exception ex)
             {
-                _log.LogError($"Could not remove patches of {harmony.Id}: {ex}");
+                _log.LogError($"Could not remove patches of {record.Name}: {ex}");
                 return " (patches not removed)";
             }
         }
 
         /// <summary>Turns off a mod that failed at run time. PatchGuard calls this outside the patched methods.</summary>
-        internal static void TurnOff(ModRecord record, Harmony harmony, string reason)
+        internal static void TurnOff(ModRecord record, Harmony harmony, string reason, bool unpatchNow)
         {
             record.State = ModState.Failed;
-            record.Error = reason + (harmony == null ? " (patches removed later)" : TryUnpatch(harmony));
+            record.Error = reason + (unpatchNow ? TryUnpatch(record, harmony) : " (patches removed later)");
             _log.LogError($"Mod {record.Name} is off for this session: {reason}");
             FindConflicts();
             WriteReport();
@@ -214,10 +256,28 @@ namespace SodExtender
         /// <summary>Deferred part of TurnOff (flag [Guard] DeferUnpatch): removes the patches when the game is calm.</summary>
         internal static void FinishTurnOff(ModRecord record, Harmony harmony)
         {
-            var unpatch = TryUnpatch(harmony);
+            var unpatch = TryUnpatch(record, harmony);
             record.Error = record.Error.Replace(" (patches removed later)", unpatch);
             _log.LogInfo($"Mod {record.Name}: deferred unpatch done{unpatch}");
             FindConflicts();
+            WriteReport();
+        }
+
+        /// <summary>WriteGuard stopped something. Can run on any thread, so the report waits for Tick.</summary>
+        internal static void OnBlocked(string action)
+        {
+            var record = PatchGuard.OwnerOf(new System.Diagnostics.StackTrace());
+            if (record != null && !record.AddBlocked(action)) return;
+            _log.LogWarning($"Blocked: {(record == null ? "a mod" : "mod " + record.Name)} tried to {action}. [Safety] BlockOutsideWrites = false allows it");
+            _reportOld = true;
+        }
+
+        private static volatile bool _reportOld;
+
+        internal static void Tick()
+        {
+            if (!_reportOld) return;
+            _reportOld = false;
             WriteReport();
         }
 
@@ -248,6 +308,9 @@ namespace SodExtender
                 text.AppendLine("Extender\t" + Plugin.Version + "\tcore: " + Plugin.Source);
                 foreach (var m in _mods)
                     text.AppendLine($"{m.State}\t{m.Name}\t{m.Error}");
+                foreach (var m in _mods)
+                    foreach (var action in m.Blocked)
+                        text.AppendLine($"Blocked\t{m.Name}\t{action}");
                 foreach (var c in _conflicts)
                     text.AppendLine("Overlap\t" + c);
                 var folder = Path.Combine(Application.persistentDataPath, "SodExtender");

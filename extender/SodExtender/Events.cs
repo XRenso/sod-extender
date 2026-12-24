@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using HarmonyLib;
 
 namespace SodExtender
@@ -46,12 +47,13 @@ namespace SodExtender
         private static readonly TimeTracker _time = new();
         private static readonly PauseTracker _pause = new();
         private static bool _wasStarted;
+        private static bool _wasNew;
 
         private static void Dispatch(string name, Action<SodMod> call)
         {
             try
             {
-                foreach (var record in Extender.Mods)
+                foreach (var record in Extender.Mods.ToList()) // a handler may cause a new mod to load
                 {
                     if (record.State != ModState.Loaded || record.Instance == null) continue;
                     try { call(record.Instance); }
@@ -68,8 +70,19 @@ namespace SodExtender
         {
             _time.Reset();
             _wasStarted = true;
+            _wasNew = isNew;
             Dispatch("GameStarted", m => m.OnGameStarted(isNew));
             SodEvents.RaiseGameStarted(isNew);
+            PatchGuard.LookForNewPatches();
+        }
+
+        /// <summary>A mod that loads in the middle of a game (Steam listed it late) still gets OnGameStarted.</summary>
+        internal static void CatchUp(ModRecord record)
+        {
+            if (!_wasStarted) return;
+            try { record.Instance.OnGameStarted(_wasNew); }
+            catch (Exception ex) { PatchGuard.ReportError(record, ex); }
+            PatchGuard.LookForNewPatches();
         }
 
         internal static void MainMenu()

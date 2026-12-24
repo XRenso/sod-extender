@@ -5,7 +5,7 @@ using UnityEngine;
 using static SodDevBridge.Api;
 
 /// <summary>Needs the fixture mods deployed (TestBrokenLoad, TestBadPatch, TestThrowPatch, TestThrowPrefix,
-/// TestThrowManual, TestDisabled)
+/// TestThrowManual, TestThrowLate, TestOutsideWrite, TestDisabled)
 /// and a loaded save, because Player.Update runs only in gameplay.</summary>
 public static class ExtenderTests
 {
@@ -134,6 +134,33 @@ public static class ExtenderTests
         for (var i = 0; i < 3; i++) Toolbox.Instance.AddZeros(1f, 2);
         yield return WaitUntil(() => mod.State == ModState.Failed, 5f);
         Check(mod.State == ModState.Failed && mod.Error.Contains("boom in manual patch"), "not turned off: " + mod.Error);
+    }
+
+    /// <summary>Fixture TestThrowLate: patches in OnGameStarted, with its own Harmony instance.</summary>
+    public static IEnumerator TestLatePatchIsGuarded()
+    {
+        var mod = Find("TestThrowLate");
+        Check(mod != null, "fixture TestThrowLate is not deployed");
+        yield return WaitUntil(() => HarmonyLib.Harmony.GetPatchInfo(HarmonyLib.AccessTools.Method(typeof(Toolbox), nameof(Toolbox.NumbersToVersion)))
+            ?.Finalizers.Count > 0, 10f);
+        for (var i = 0; i < 3; i++) Toolbox.Instance.NumbersToVersion(100);
+        yield return WaitUntil(() => mod.State == ModState.Failed, 5f);
+        Check(mod.Error.Contains("boom in late patch"), "wrong error: " + mod.Error);
+        yield return WaitUntil(() => !mod.Error.Contains("removed later"), 30f);
+        Check(HarmonyLib.Harmony.GetPatchInfo(HarmonyLib.AccessTools.Method(typeof(Toolbox), nameof(Toolbox.NumbersToVersion))).Postfixes.Count == 0,
+            "the patch of its own Harmony instance must go too");
+    }
+
+    /// <summary>Fixture TestOutsideWrite: tries to write next to the game's LocalLow folder and to start a program.</summary>
+    public static void TestOutsideWriteIsBlocked()
+    {
+        var mod = Find("TestOutsideWrite");
+        Check(mod != null && mod.State == ModState.Loaded, "state: " + mod?.State + " " + mod?.Error);
+        var result = (string)mod.Instance.GetType().GetField("Result").GetValue(null);
+        Check(result == "outside: blocked, inside: written, program: blocked", result);
+        Check(mod.Blocked.Count == 2 && mod.Blocked[0].Contains("sod-extender-probe.txt") && mod.Blocked[1].Contains("cmd.exe"),
+            "the panel list: " + string.Join(" | ", mod.Blocked));
+        Check(!System.IO.File.Exists((string)mod.Instance.GetType().GetField("Outside").GetValue(null)), "the file exists");
     }
 
     /// <summary>Loads a folder with a native DLL, a library that is already loaded and a second copy of ExampleMod.</summary>

@@ -1,9 +1,13 @@
 using System;
+using System.Linq;
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
+
+// A mod remembers the version it was built with: see Pure/ApiUse.cs.
+[assembly: System.Reflection.AssemblyVersion(SodExtender.Plugin.Version)]
 
 namespace SodExtender
 {
@@ -11,7 +15,7 @@ namespace SodExtender
     /// picks this DLL (bundled or from the Workshop) and calls <see cref="Start"/>.</summary>
     public static class Plugin
     {
-        public const string Version = "0.4.2";
+        public const string Version = "0.5.0";
 
         /// <summary>The loader contract: Start(BasePlugin). Change only with a new loader; core.json "api" must match.</summary>
         public const int ApiMajor = 1;
@@ -24,6 +28,9 @@ namespace SodExtender
 
         /// <summary>Config sod.extender [Guard] GuardPatchMethods, default true: see PatchGuard.ProtectPatchMethods.</summary>
         internal static bool GuardPatchMethods { get; private set; }
+
+        /// <summary>Config sod.extender [Guard] GuardPluginMods, default true: turn off a broken plugin mod too.</summary>
+        internal static bool GuardPluginMods { get; private set; }
 
         /// <summary>Where this core came from, for the report ("bundled" or "workshop ..."). Set by the loader.</summary>
         public static string Source { get; private set; } = "bundled";
@@ -45,6 +52,10 @@ namespace SodExtender
             GuardPatchMethods = host.Config.Bind("Guard", "GuardPatchMethods", true,
                 "Catch errors inside each patch of a mod, so a broken mod cannot stop the game's own method " +
                 "or the patches of other mods. Set false if a mod works only without it.").Value;
+            GuardPluginMods = host.Config.Bind("Guard", "GuardPluginMods", true,
+                "Turn off a mod made for CatCar Lib after 3 errors in its patches, like the other mods.").Value;
+            try { BlockOutsideWrites(host); }
+            catch (Exception ex) { host.Log.LogError("BlockOutsideWrites is not working: " + ex); }
             ConsoleWindow.Apply(host.Log, host.Config.Bind("Console", "Show", false,
                 "Show the black BepInEx log window. The log file is written either way. Works from the next start.").Value);
             if (host.Config.Bind("Compat", "PluginMods", true,
@@ -57,6 +68,21 @@ namespace SodExtender
             go.hideFlags = HideFlags.HideAndDontSave;
             go.AddComponent<ExtenderBehaviour>();
             host.Log.LogInfo($"SOD Extender {Version} ready (core: {Source})");
+        }
+
+        /// <summary>Must run before any mod loads. See WriteGuard for its limits.</summary>
+        private static void BlockOutsideWrites(BasePlugin host)
+        {
+            var on = host.Config.Bind("Safety", "BlockOutsideWrites", true,
+                "Mods cannot change files outside the game's folders, start programs or change the registry. " +
+                "This limits the damage of a bad mod. It is not a full protection: install only mods you trust.").Value;
+            var extra = host.Config.Bind("Safety", "AllowedFolders", "",
+                "More folders that mods may change, separated by ';'. Example: C:\\Users\\me\\Documents\\SoD maps").Value;
+            if (!on) return;
+            var workshop = System.IO.Path.GetFullPath(System.IO.Path.Combine(Paths.GameRootPath, "..", "..", "workshop", "content", "986130"));
+            var rules = new WriteRules(new[] { Paths.GameRootPath, Application.persistentDataPath, System.IO.Path.GetTempPath(), workshop }.Concat(extra.Split(';')));
+            var open = WriteGuard.Install(new Harmony("sod.extender.safety"), rules, Extender.OnBlocked);
+            if (open.Length > 0) host.Log.LogWarning("BlockOutsideWrites does not cover: " + string.Join(", ", open));
         }
 
         /// <summary>A [Core] setting that the loader has already bound.</summary>

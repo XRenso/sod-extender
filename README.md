@@ -32,7 +32,7 @@ bash "../../workshop/content/986130/3841436986/SodExtender-Steam.sh" %command%
 
 Download `SodExtender-<version>.zip` from [Releases](../../releases/latest) and unpack it next to `Shadows of Doubt.exe`. Subscribe to the Workshop item too, and the extender updates itself.
 
-To check the install, open Mods in the main menu. The **SOD Extender** button shows which mods loaded, which failed and why.
+To check the install, open Mods in the main menu. The **SOD Extender** button shows which mods loaded, which failed and why. The cog next to a mod opens its settings.
 
 ## Which mods work
 
@@ -41,7 +41,7 @@ To check the install, open Mods in the main menu. The **SOD Extender** button sh
 | Made for SOD Extender (`Code/`) | yes | game events, settings, data in saves, failure isolation |
 | Made for CatCar Lib (`plugins/`) | yes, without CatCar Lib | loads as an ordinary BepInEx plugin; SOD.Common is included |
 
-Code mods are programs. They run with your user rights and without a sandbox. Install only mods you trust.
+Code mods are programs. They run with your user rights. SOD Extender stops ordinary mod code from changing files outside the game's folders and from starting programs. This limits damage, it is not a sandbox: a mod can still read files and use the network, and a harmful mod can go around the block. Install only mods you trust.
 
 ## Make a mod
 
@@ -58,7 +58,7 @@ public class Mod : SodMod
 The extender applies the mod's `[HarmonyPatch]` classes, then calls `OnLoad`.
 
 - **Events:** `OnGameStarted`, `OnMainMenu`, `OnHourChanged`, `OnDayChanged`, `OnPauseChanged`
-- **Settings:** `Config`, `Setting()`. On/off settings appear in the game's Mods screen
+- **Settings:** `Config`, `Setting()`. The player changes them in the SOD Extender window: on/off, numbers, enums and keys
 - **Data in saves:** `SaveData`
 - **Failure isolation:** a mod that keeps throwing is turned off, the other mods keep working
 - **Conflicts:** the panel lists methods patched by more than one mod
