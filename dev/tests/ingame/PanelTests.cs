@@ -8,8 +8,7 @@ using UnityEngine.UI;
 using static SodDevBridge.Api;
 
 /// <summary>The status panel on the game's Mods screen. Needs the fixtures ExampleMod, TestBrokenLoad and
-/// TestOverlap deployed and sod.extender.cfg [Panel] Enabled = true. Works on the object tree, so it runs
-/// from the menu and from gameplay; it does not switch the visible menu screen.</summary>
+/// TestOverlap deployed and sod.extender.cfg [Panel] Enabled = true. Runs from the menu and from gameplay.</summary>
 public static class PanelTests
 {
     private static string AllText(Transform root) =>
@@ -22,28 +21,48 @@ public static class PanelTests
         return list;
     }
 
+    private static bool _openedMenu;
+
+    /// <summary>Opens the Mods screen as the player sees it: a hidden button takes no clicks. In gameplay that is the pause menu.</summary>
     private static IEnumerator OpenPanel()
     {
         yield return WaitUntil(() => StatusPanel.FindButton() != null, 5f);
         Check(StatusPanel.FindButton() != null, "no SOD Extender button on the Mods screen (is [Panel] Enabled true?)");
-        StatusPanel.FindButton().GetComponent<Button>().onClick.Invoke();
+        StatusPanel.ClosePanel(); // a failed test can leave it open
+        var menu = MainMenuController.Instance;
+        if (!menu.mainMenuActive)
+        {
+            _openedMenu = true;
+            menu.EnableMainMenu(true);
+            yield return Wait(1f);
+        }
+        menu.SetMenuComponent(MainMenuController.Component.mods);
+        yield return WaitUntil(() => StatusPanel.FindButton().gameObject.activeInHierarchy, 5f);
+        yield return Wait(0.5f);
+        Press(StatusPanel.FindButton());
         yield return Wait(0.3f);
         Check(StatusPanel.FindPanel() != null, "the button did not open the panel");
     }
 
     private static IEnumerator ClosePanel()
     {
-        var back = StatusPanel.FindPanel().Find("Page/ButtonArea/Back").GetComponent<Button>();
-        back.onClick.Invoke();
+        Press(StatusPanel.FindPanel().Find("Page/ButtonArea/Back"));
         yield return Wait(0.3f);
+        if (StatusPanel.FindPanel() != null) yield break; // a page inside the window: Back went to the list
+        MainMenuController.Instance.SetMenuComponent(MainMenuController.Component.mainMenuButtons);
+        if (_openedMenu) MainMenuController.Instance.EnableMainMenu(false);
+        _openedMenu = false;
+        yield return Wait(0.5f);
     }
 
     private static Transform Part(string name) => StatusPanel.FindPanel().GetComponentsInChildren<Transform>(false).FirstOrDefault(t => t.name == name);
 
+    /// <summary>A mouse click, not onClick.Invoke(): one click calls onClick twice, and Invoke() missed that in 0.5.0.
+    /// Between two presses of one button wait a frame, as a player does.</summary>
     private static void Press(Transform button)
     {
         Check(button != null, "the button is missing");
-        button.GetComponent<Button>().onClick.Invoke();
+        MouseClick(button.gameObject);
     }
 
     public static IEnumerator TestButtonAndPanelList()
@@ -169,6 +188,7 @@ public static class PanelTests
         Press(row.Find("Toggle"));
         Check(entry.Value == !start, "toggle did not flip the setting");
         Check(row.Find("State").GetComponent<TMP_Text>().text == (start ? "Off" : "On"), "the word next to the toggle did not change");
+        yield return null;
         Press(row.Find("Toggle"));
         Check(entry.Value == start, "second click did not restore the setting");
         Press(StatusPanel.FindPanel().Find("Page/ButtonArea/Back"));
@@ -203,6 +223,7 @@ public static class PanelTests
 
             Press(Part("Right"));
             Check(size.Value != 0.5f, "one click must not reset");
+            yield return null;
             Press(Part("Right"));
             yield return Wait(0.2f);
             Check(size.Value == 0.5f && mode.Value == DayOfWeek.Sunday, "the second click resets");
@@ -216,6 +237,85 @@ public static class PanelTests
             config.Remove(key.Definition);
             config.SaveOnConfigSet = saved;
         }
+    }
+
+    private static ModSettingsData GameMod(string name) => GameList().First(m => m.name == name);
+
+    private static System.Collections.Generic.List<ModSettingsData> GameList()
+    {
+        var result = new System.Collections.Generic.List<ModSettingsData>();
+        for (var i = 0; i < ModLoader.Instance.sortedModsList.Count; i++) result.Add(ModLoader.Instance.sortedModsList[i]);
+        return result;
+    }
+
+    private static string SettingsFile(ModSettingsData mod) => System.IO.File.ReadAllText(System.IO.Path.Combine(mod.directory, "ModSettings.txt"));
+
+    /// <summary>The switch of a mod writes the game's own file and works after a restart.</summary>
+    public static IEnumerator TestTurnModOffAndOn()
+    {
+        var mod = GameMod("ExampleMod");
+        Check(mod.enabled, "ExampleMod must be on");
+        yield return OpenPanel();
+        try
+        {
+            Check(!AllText(Part("Header")).Contains("Restart"), "nothing changed yet: " + AllText(Part("Header")));
+            Press(Part("Mod:ExampleMod").Find("Toggle"));
+            yield return Wait(0.2f);
+            Check(!mod.enabled && !PluginModRules.IsEnabled(SettingsFile(mod)), "the mod must be off in the game's file");
+            Check(AllText(Part("Mod:ExampleMod")).Contains("Turns off after a restart"), "the row must say what happens: " + AllText(Part("Mod:ExampleMod")));
+            Check(AllText(Part("Header")).Contains("Restart the game"), "the header must ask for a restart");
+            Check(Extender.Mods.First(m => m.Name == "ExampleMod").State == ModState.Loaded, "the mod runs until the restart");
+            Press(Part("Mod:ExampleMod").Find("Toggle"));
+            yield return Wait(0.2f);
+            Check(mod.enabled && PluginModRules.IsEnabled(SettingsFile(mod)), "the mod must be on again");
+            Check(!AllText(Part("Header")).Contains("Restart"), "nothing to apply any more");
+        }
+        finally
+        {
+            if (!mod.enabled) { mod.enabled = true; mod.SaveSettings(); }
+        }
+        yield return ClosePanel();
+    }
+
+    /// <summary>The arrows change the game's list and its files. Every number is put back.</summary>
+    public static IEnumerator TestLoadOrder()
+    {
+        var before = GameList();
+        var numbers = before.Select(m => m.loadOrderValue).ToList();
+        yield return OpenPanel();
+        Press(Part("Order"));
+        yield return Wait(0.2f);
+        try
+        {
+            string Shown() => string.Join("|", StatusPanel.FindPanel().GetComponentsInChildren<Transform>(false).Where(t => t.name.StartsWith("Order:") && t.Find("Up") != null | t.Find("Down") != null).Select(t => t.name.Substring(6)));
+            var shown = Shown().Split('|');
+            Check(shown.Length >= 2, "needs two code mods");
+            Check(Part("Order:" + shown[0]).Find("Up") == null && Part("Order:" + shown[^1]).Find("Down") == null, "the ends of the list have one arrow");
+            Press(Part("Order:" + shown[1]).Find("Up"));
+            yield return Wait(0.2f);
+            var now = Shown().Split('|');
+            Check(now[0] == shown[1] && now[1] == shown[0] && now.Skip(2).SequenceEqual(shown.Skip(2)), "one click moves by one place: " + string.Join("|", now));
+            var list = GameList();
+            Check(list.FindIndex(m => m.name == now[0]) < list.FindIndex(m => m.name == now[1]), "the game's list has the old order");
+            Check(list.Zip(list.Skip(1)).All(p => p.First.loadOrderValue < p.Second.loadOrderValue), "the numbers must grow");
+            foreach (var m in list) Check(SettingsFile(m).Contains("\"loadOrderValue\": " + m.loadOrderValue + ","), m.name + ": the file has another number");
+            Check(AllText(Part("Header")).Contains("Restart the game"), "the header must ask for a restart");
+            Press(Part("Order:" + shown[1]).Find("Down"));
+            yield return Wait(0.2f);
+            Check(Shown() == string.Join("|", shown), "Down must undo Up: " + Shown());
+            Check(!AllText(Part("Header")).Contains("Restart"), "the old order is back: nothing to apply");
+        }
+        finally
+        {
+            for (var i = 0; i < before.Count; i++)
+            {
+                ModLoader.Instance.sortedModsList[i] = before[i];
+                if (before[i].loadOrderValue == numbers[i]) continue;
+                before[i].loadOrderValue = numbers[i];
+                before[i].SaveSettings();
+            }
+        }
+        yield return ClosePanelFromSettings();
     }
 
     private static IEnumerator ClosePanelFromSettings()

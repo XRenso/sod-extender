@@ -282,6 +282,7 @@ namespace SodExtender
         }
 
         internal static void LogError(string message) => _log.LogError(message);
+        internal static void LogInfo(string message) => _log.LogInfo(message);
         internal static void LogWarning(string message) => _log.LogWarning(message);
 
         private static void FindConflicts()

@@ -68,7 +68,7 @@ namespace SodExtender
             var missing = Regex.Match(error, @"missing dependencies: (.+?)\.?( Install |$)");
             if (missing.Success) return ("Another mod is missing: " + missing.Groups[1].Value + ".", "Install it, then restart the game.");
             if (Regex.IsMatch(error, @"^\d+ errors? in patches")) return ("Turned off: it had too many errors.", "Restart the game to try again. If it stops again, tell the mod's author.");
-            return ("This mod did not start.", "Update the mod. If that does not help, send its author the error from Diagnostics.");
+            return ("This mod did not start.", "Update the mod, or send its author the error from Diagnostics.");
         }
 
         public static string Blocked(int count) => count == 1

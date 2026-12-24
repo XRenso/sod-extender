@@ -32,7 +32,7 @@ bash "../../workshop/content/986130/3841436986/SodExtender-Steam.sh" %command%
 
 Download `SodExtender-<version>.zip` from [Releases](../../releases/latest) and unpack it next to `Shadows of Doubt.exe`. Subscribe to the Workshop item too, and the extender updates itself.
 
-To check the install, open Mods in the main menu. The **SOD Extender** button shows which mods loaded, which failed and why. The cog next to a mod opens its settings.
+To check the install, open Mods in the main menu. The **SOD Extender** button shows which mods loaded, which failed and why. The cog next to a mod opens its settings. The switch turns a mod on or off, and **Load order** sets which mod loads first. Both apply after a restart.
 
 ## Which mods work
 

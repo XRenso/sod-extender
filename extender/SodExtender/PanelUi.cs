@@ -121,7 +121,7 @@ namespace SodExtender
         }
 
         /// <summary>A picture in the middle of a button; the text when a game update removed the picture.</summary>
-        internal static void Icon(ButtonController button, string sprite, string text, float width, float height, bool mirror = false)
+        internal static void Icon(ButtonController button, string sprite, string text, float width, float height, float turn = 0f)
         {
             var picture = GameSprite(sprite);
             if (picture == null)
@@ -132,7 +132,7 @@ namespace SodExtender
             var icon = Box(button.transform, "Icon", White).At(0.5f, 0.5f, 0f, 0f, width, height);
             icon.GetComponent<Image>().sprite = picture;
             icon.GetComponent<Image>().preserveAspect = true;
-            if (mirror) icon.localScale = new Vector3(-1f, 1f, 1f);
+            icon.localRotation = Quaternion.Euler(0f, 0f, turn);
         }
 
         /// <summary>Turns a copied game button into ours: no inherited actions, our label, our click.</summary>
@@ -149,8 +149,13 @@ namespace SodExtender
             if (highlight != null && highlight.IsChildOf(go.transform)) UnityEngine.Object.DestroyImmediate(highlight.gameObject);
             bc.useAutomaticText = false;
             bc.text.text = label;
+            // Unity's Button and the game's ButtonController both call onClick for the same mouse click, in the same frame.
+            // Without this a switch turned off and on again at once (0.5.0).
+            var lastFrame = -1;
             button.onClick.AddListener((UnityAction)(() =>
             {
+                if (Time.frameCount == lastFrame) return;
+                lastFrame = Time.frameCount;
                 try { onClick(); }
                 catch (Exception ex) { Extender.LogError("Status panel click failed: " + ex); }
             }));

@@ -17,11 +17,12 @@ namespace SodExtender
     {
         internal const string BackPath = "ButtonArea/Back";
         private const float Pad = 20f, SideWidth = 300f, Gap = 12f;
-        private const string DimText = "<color=#C4BFD8>";
+        private const string DimText = "<color=#C4BFD8>", RestartText = "<color=#F0B050>Restart the game to apply</color>";
+        private const float RowRight = 280f; // the room for the switch and the gear
 
         private readonly RectTransform _root;
         private readonly Action _close;
-        private readonly List<ModSettingsData> _gameMods = new();
+        private List<ModSettingsData> _gameMods = new();
         private RectTransform _page;
         private float _listPosition = 1f;
         private ConfigEntryBase _waitsForKey;
@@ -32,9 +33,6 @@ namespace SodExtender
         {
             _root = root;
             _close = close;
-            var list = ModLoader.Instance == null ? null : ModLoader.Instance.sortedModsList;
-            for (var i = 0; list != null && i < list.Count; i++)
-                if (list[i] != null) _gameMods.Add(list[i]);
         }
 
         /// <summary>Every frame while the window is open.</summary>
@@ -48,8 +46,10 @@ namespace SodExtender
         internal void ShowList()
         {
             NewPage();
-            var mods = Extender.Mods.OrderBy(m => m.State == ModState.Failed ? 0 : m.Blocked.Count > 0 ? 1 : 2).ToList();
-            Header(null, "SOD Extender " + Plugin.Version, PanelText.Summary(mods.Count, mods.Count(m => m.State == ModState.Failed)));
+            // The place of a row does not depend on its switch: a row must not jump away under the mouse.
+            var mods = Extender.Mods.OrderBy(m => m.State == ModState.Failed ? 0 : m.Blocked.Count > 0 ? 1 : 2).Concat(NotLoaded()).ToList();
+            var restart = GameMods.OrderChanged || mods.Any(ChangesAfterRestart);
+            Header(null, "SOD Extender " + Plugin.Version, restart ? RestartText : PanelText.Summary(mods.Count, Extender.Mods.Count(m => m.State == ModState.Failed)));
             var list = List(_page, "Mods", Side, Inner);
             ButtonController first = null;
             foreach (var mod in mods)
@@ -59,6 +59,7 @@ namespace SodExtender
             }
             if (mods.Count == 0) Text(ListRow(list, "Empty", 120f, Row), "No code mods yet. Subscribe to one in the Steam Workshop.", 24f, Dim, TextAlignmentOptions.Center).rectTransform.Fill(Pad, 0f, Pad);
             var back = Footer(_close, "Diagnostics", ShowDiagnostics);
+            Button(back.transform.parent, "Order", "Load order", () => ShowOrder(null, 0)).GetComponent<RectTransform>().At(1f, 0.5f, -SideWidth - Gap, 0f, SideWidth, 52f);
             Canvas.ForceUpdateCanvases();
             list.verticalNormalizedPosition = _listPosition;
             Focus(first ?? back);
@@ -66,7 +67,8 @@ namespace SodExtender
 
         private ButtonController ModRow(ScrollRect list, ModRecord mod, ScrollRect scroll)
         {
-            var failed = mod.State == ModState.Failed;
+            var loaded = Extender.Mods.Contains(mod);
+            var failed = loaded && mod.State == ModState.Failed;
             var blocked = mod.Blocked.Count;
             var row = ListRow(list, "Mod:" + mod.Name, 132f, Row);
             if (failed || blocked > 0) Mark(row, failed ? Red : Amber);
@@ -74,18 +76,28 @@ namespace SodExtender
             Logo(row, mod, info, 104f).At(0f, 0.5f, 20f, 0f, 104f, 104f);
 
             var by = string.IsNullOrEmpty(info?.creator) ? "" : "<size=80%>" + DimText + " \u2014 " + PanelText.Safe(info.creator) + "</color></size>";
-            Text(row, PanelText.Safe(mod.Name) + by, 29f, White, wrap: false).rectTransform.Fill(146f, 16f, 112f, 78f);
+            Text(row, PanelText.Safe(mod.Name) + by, 29f, loaded ? White : Dim, wrap: false).rectTransform.Fill(146f, 16f, RowRight, 78f);
             var description = PanelText.Description(info?.summary, mod.Name);
             string body;
-            if (failed)
+            if (ChangesAfterRestart(mod))
+                body = "<color=#F0B050>" + (loaded ? "Turns off" : "Turns on") + " after a restart.</color>\n" + PanelText.Safe(description);
+            else if (failed)
             {
                 var (what, todo) = PanelText.Problem(mod.Error);
                 body = "<color=#FF8A9A>" + PanelText.Safe(what) + "</color>\n" + PanelText.Safe(todo);
             }
             else body = blocked > 0 ? "<color=#F0B050>" + PanelText.Blocked(blocked) + "</color>\n" + PanelText.Safe(description) : PanelText.Safe(description);
-            Text(row, body, 22f, Dim).rectTransform.Fill(146f, 56f, 112f, 10f);
+            Text(row, body, 22f, Dim).rectTransform.Fill(146f, 56f, RowRight, 10f);
 
-            if (failed || Entries(mod).Count == 0) return null;
+            ButtonController onOff = null;
+            if (info != null)
+                onOff = Switch(row, 112f, () => info.enabled, () =>
+                {
+                    _listPosition = scroll.verticalNormalizedPosition;
+                    GameMods.SetEnabled(info, !info.enabled);
+                    ShowList();
+                });
+            if (failed || Entries(mod).Count == 0) return onOff;
             var gear = Button(row, "Gear", null, () =>
             {
                 _listPosition = scroll.verticalNormalizedPosition;
@@ -94,6 +106,67 @@ namespace SodExtender
             gear.GetComponent<RectTransform>().At(1f, 0.5f, -20f, 0f, 72f, 72f);
             Icon(gear, "Cog", "...", 40f, 40f);
             return gear;
+        }
+
+        /// <summary>Code mods that are in the game's list, but were off when the game started.</summary>
+        private IEnumerable<ModRecord> NotLoaded()
+            => _gameMods.Where(g => (GameMods.HasCode(g) || GameMods.HasPlugins(g)) && !Extender.Mods.Any(m => InfoOf(m)?.Pointer == g.Pointer))
+                .Select(g => new ModRecord { Name = g.name, Directory = GameMods.Folder(g) }).ToList();
+
+        private bool ChangesAfterRestart(ModRecord mod) => InfoOf(mod) is { } info && info.enabled != Extender.Mods.Contains(mod);
+
+        // ---- the load order
+
+        /// <summary>moved and direction: the row that the player has just moved keeps the gamepad selection.</summary>
+        private void ShowOrder(string moved, int direction)
+        {
+            var position = moved == null ? 1f : _page.GetComponentInChildren<ScrollRect>().verticalNormalizedPosition;
+            NewPage();
+            Header(null, "Load order", GameMods.OrderChanged ? RestartText : "The mod at the top loads first");
+            var list = List(_page, "Order", Side, Inner);
+            void Group(string title) => Text(ListRow(list, "Title", 48f, Clear), title, 25f, Title, TextAlignmentOptions.BottomLeft).rectTransform.Fill(Pad, 0f, Pad, 8f);
+            var plugins = _gameMods.Where(GameMods.HasPlugins).ToList();
+            if (plugins.Count > 0)
+            {
+                Group("Always first"); // BepInEx loads them before the game lists its mods
+                foreach (var mod in plugins) OrderRow(list, mod, "");
+                Group("Your order");
+            }
+            var code = _gameMods.Where(GameMods.HasCode).ToList();
+            ButtonController focus = null;
+            for (var i = 0; i < code.Count; i++)
+            {
+                var mod = code[i];
+                var row = OrderRow(list, mod, (i + 1).ToString());
+                if (i > 0) Arrow("Up", 90f, -Pad - 72f, code[i - 1], -1);
+                if (i < code.Count - 1) Arrow("Down", -90f, -Pad, code[i + 1], 1);
+
+                void Arrow(string name, float turn, float x, ModSettingsData place, int way)
+                {
+                    var arrow = Button(row, name, null, () =>
+                    {
+                        GameMods.Move(mod, place);
+                        ShowOrder(mod.directory, way);
+                    });
+                    arrow.GetComponent<RectTransform>().At(1f, 0.5f, x, 0f, 60f, 48f);
+                    Icon(arrow, "TinyArrow", name, 18f, 40f, turn);
+                    if (focus == null || (moved == mod.directory && way == direction)) focus = arrow;
+                }
+            }
+            if (code.Count == 0) Text(ListRow(list, "Empty", 120f, Row), "No code mods yet.", 24f, Dim, TextAlignmentOptions.Center).rectTransform.Fill(Pad, 0f, Pad);
+            var back = Footer(ShowList, null, null);
+            Canvas.ForceUpdateCanvases();
+            list.verticalNormalizedPosition = position;
+            Focus(focus ?? back);
+        }
+
+        private static RectTransform OrderRow(ScrollRect list, ModSettingsData mod, string number)
+        {
+            var row = ListRow(list, "Order:" + mod.name, 64f, Row);
+            Text(row, number, 24f, Dim, TextAlignmentOptions.Left, false).rectTransform.Fill(Pad, 0f, Inner - 80f);
+            var name = PanelText.Safe(mod.name) + (mod.enabled ? "" : "<size=80%>" + DimText + " \u2014 off</color></size>");
+            Text(row, name, 26f, mod.enabled ? White : Dim, TextAlignmentOptions.Left, false).rectTransform.Fill(number.Length == 0 ? Pad : 70f, 0f, 180f);
+            return row;
         }
 
         private static void Mark(RectTransform row, Color colour)
@@ -217,15 +290,19 @@ namespace SodExtender
         }
 
         private static ButtonController Toggle(RectTransform row, ConfigEntryBase entry)
+            => Switch(row, Pad, () => (bool)entry.BoxedValue, () => Set(entry, !(bool)entry.BoxedValue));
+
+        /// <summary>A switch with the word On or Off to its left. right: the distance from the right edge of the row.</summary>
+        private static ButtonController Switch(RectTransform row, float right, Func<bool> isOn, Action flip)
         {
             var state = Text(row, "", 23f, Dim, TextAlignmentOptions.Right, false);
             state.name = "State";
-            state.rectTransform.At(1f, 0.5f, -Pad - 100f, 0f, 60f, 44f);
+            state.rectTransform.At(1f, 0.5f, -right - 100f, 0f, 60f, 44f);
             ButtonController button = null;
             RectTransform knob = null;
             void Refresh()
             {
-                var on = (bool)entry.BoxedValue;
+                var on = isOn();
                 state.text = on ? "On" : "Off";
                 state.color = on ? White : Dim;
                 Paint(button, on ? On : Off);
@@ -233,10 +310,10 @@ namespace SodExtender
             }
             button = Button(row, "Toggle", null, () =>
             {
-                try { Set(entry, !(bool)entry.BoxedValue); }
+                try { flip(); }
                 finally { Refresh(); }
             });
-            button.GetComponent<RectTransform>().At(1f, 0.5f, -Pad, 0f, 86f, 44f);
+            button.GetComponent<RectTransform>().At(1f, 0.5f, -right, 0f, 86f, 44f);
             knob = Box(button.transform, "Knob", White);
             Refresh();
             return button;
@@ -259,7 +336,7 @@ namespace SodExtender
                     finally { Refresh(); }
                 });
                 arrow.GetComponent<RectTransform>().At(direction < 0 ? 0f : 1f, 0.5f, 0f, 0f, 50f, 50f);
-                Icon(arrow, "TinyArrow", direction < 0 ? "<" : ">", 18f, 40f, mirror: direction < 0);
+                Icon(arrow, "TinyArrow", direction < 0 ? "<" : ">", 18f, 40f, direction < 0 ? 180f : 0f);
                 return arrow;
             }
             var less = Arrow("Less", -1);
@@ -386,6 +463,7 @@ namespace SodExtender
         {
             _waitsForKey = null;
             _keyDone = null;
+            _gameMods = GameMods.All();
             if (_page != null)
             {
                 _page.gameObject.SetActive(false);

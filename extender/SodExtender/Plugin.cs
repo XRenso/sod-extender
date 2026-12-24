@@ -15,7 +15,7 @@ namespace SodExtender
     /// picks this DLL (bundled or from the Workshop) and calls <see cref="Start"/>.</summary>
     public static class Plugin
     {
-        public const string Version = "0.5.0";
+        public const string Version = "0.5.1";
 
         /// <summary>The loader contract: Start(BasePlugin). Change only with a new loader; core.json "api" must match.</summary>
         public const int ApiMajor = 1;
