@@ -1,4 +1,4 @@
-MIT License
+SOD Extender License (MIT with a visible credit)
 
 Copyright (c) 2026 XRenso
 
@@ -9,8 +9,21 @@ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+2. Visible credit. If you distribute the Software, a modified version of it, or
+   a work that includes a substantial portion of it, every public page where you
+   offer that work for download (for example Steam Workshop, GitHub, Thunderstore
+   or Nexus Mods) must say in its main description that the work includes code
+   from SOD Extender by XRenso, with a link to
+   https://github.com/XRenso/sod-extender
+   A credit only in files inside the download is not enough.
+
+Condition 2 does not apply to mods that only use the SodMod API and do not
+include the Software, or to code taken from mods/ExampleMod.
+
+Versions 0.4.1 and earlier were released under the MIT License and stay under it.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

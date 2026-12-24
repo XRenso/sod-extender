@@ -1,7 +1,8 @@
 SOD Extender - third-party components
 =====================================
 
-SOD Extender (BepInEx/plugins/SodExtender/SodExtender.dll) is MIT licensed, see LICENSE.
+SOD Extender (BepInEx/plugins/SodExtender/SodExtender.dll) has its own licence:
+MIT with a visible credit, see LICENSE.
 
 This archive also contains, UNMODIFIED, the BepInEx 6.0.0-be.788 IL2CPP distribution and the
 .NET 6 runtime it uses. These components keep their own licences:

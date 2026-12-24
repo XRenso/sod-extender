@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3841436986"><img src="https://img.shields.io/badge/Steam_Workshop-subscribe-C8281C?style=flat-square&labelColor=17150F" alt="Steam Workshop"></a>
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/XRenso/sod-extender?style=flat-square&label=release&labelColor=17150F&color=D79A1E" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-E9E1CF?style=flat-square&labelColor=17150F" alt="MIT licence"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT%20%2B%20credit-E9E1CF?style=flat-square&labelColor=17150F" alt="Licence: MIT with a visible credit"></a>
 </p>
 
 SOD Extender loads code mods for **Shadows of Doubt** from the Steam Workshop. Set it up once. After that every code mod is a normal Workshop subscription, and you turn it on and off in the game's own Mods menu. You never install BepInEx by hand.
@@ -86,4 +86,6 @@ Tested on Windows with Shadows of Doubt v42.04 (Steam build 26483926).
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The packages include BepInEx, the .NET runtime and SOD.Common under their own licences: see [THIRD-PARTY-NOTICES](dev/release/THIRD-PARTY-NOTICES.txt). Not affiliated with ColePowered Games.
+MIT with one more condition, see [LICENSE](LICENSE). If you ship our code in your own project, name SOD Extender by XRenso and link this repository on your download page. Mods that only use the `SodMod` API do not need this. Versions 0.4.1 and earlier are plain MIT.
+
+The packages include BepInEx, the .NET runtime and SOD.Common under their own licences: see [THIRD-PARTY-NOTICES](dev/release/THIRD-PARTY-NOTICES.txt). Not affiliated with ColePowered Games.
