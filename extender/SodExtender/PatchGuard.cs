@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 
 namespace SodExtender
@@ -34,11 +36,53 @@ namespace SodExtender
             _owners[assembly] = owner;
         }
 
+        /// <summary>Flag [Guard] GuardPatchMethods: catches exceptions inside the mod's own Prefix and Postfix methods.
+        /// The finalizer of Protect is too late for them: after a prefix that throws, the game's method and the patches
+        /// of the other mods do not run. MUST run before PatchAll: a guard on a patch method that is already in use
+        /// kills the process.</summary>
+        internal static void ProtectPatchMethods(Assembly assembly)
+        {
+            if (!Plugin.GuardPatchMethods) return;
+            foreach (var type in assembly.GetTypes())
+            {
+                if (!type.IsDefined(typeof(HarmonyAttribute), true) || type.ContainsGenericParameters ||
+                    typeof(Il2CppObjectBase).IsAssignableFrom(type)) continue;
+                foreach (var method in type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    var prefix = method.Name == "Prefix" || method.IsDefined(typeof(HarmonyPrefix), false);
+                    var postfix = method.Name == "Postfix" || method.IsDefined(typeof(HarmonyPostfix), false);
+                    // A postfix that returns a value replaces the result: there is no safe value for it here.
+                    var isVoid = method.ReturnType == typeof(void);
+                    if (!(isVoid && (prefix || postfix)) && !(method.ReturnType == typeof(bool) && prefix && !postfix)) continue;
+                    if (method.ContainsGenericParameters) continue;
+                    try
+                    {
+                        _guard.Patch(method, finalizer: new HarmonyMethod(typeof(PatchGuard), isVoid ? nameof(PatchFinalizer) : nameof(BoolPrefixFinalizer)));
+                    }
+                    catch (Exception ex)
+                    {
+                        Extender.LogWarning($"No guard on {type.Name}.{method.Name}: {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        private static Exception PatchFinalizer(Exception __exception)
+            => __exception == null ? null : Finalizer(__exception);
+
+        /// <summary>A bool prefix that throws must not skip the game's method: true = run it.</summary>
+        private static Exception BoolPrefixFinalizer(Exception __exception, ref bool __result)
+        {
+            if (__exception == null) return null;
+            __result = true;
+            return Finalizer(__exception);
+        }
+
         /// <summary>Adds the finalizer to each method the mod patched, once per method.</summary>
         internal static void Protect(Harmony harmony)
         {
             var finalizer = new HarmonyMethod(typeof(PatchGuard), nameof(Finalizer));
-            foreach (var method in harmony.GetPatchedMethods())
+            foreach (var method in harmony.GetPatchedMethods().ToList())
                 if (_guarded.Add(method))
                     _guard.Patch(method, finalizer: finalizer);
         }
@@ -84,10 +128,18 @@ namespace SodExtender
             if (frames == null) return null;
             foreach (var frame in frames)
             {
-                var assembly = frame.GetMethod()?.DeclaringType?.Assembly;
+                var assembly = (frame.GetMethod()?.DeclaringType ?? OriginalType(frame))?.Assembly;
                 if (assembly != null && _owners.TryGetValue(assembly, out var owner)) return owner;
             }
             return null;
+        }
+
+        /// <summary>A guarded patch method runs as a nameless copy. Only Harmony knows the original.
+        /// Harmony itself throws on some IL2CPP frames.</summary>
+        private static Type OriginalType(StackFrame frame)
+        {
+            try { return Harmony.GetOriginalMethodFromStackframe(frame)?.DeclaringType; }
+            catch (Exception) { return null; }
         }
 
         // Flag [Guard] DeferUnpatch: turned-off mods wait here until the game is calm.

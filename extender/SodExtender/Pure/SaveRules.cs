@@ -60,6 +60,14 @@ namespace SodExtender
             return savePath.Substring(0, savePath.Length - ext.Length) + ModsExtension;
         }
 
+        /// <summary>A free name next to the file: "X.sodmods.bak", then "X.sodmods.bak2" and so on.</summary>
+        public static string BackupPath(string file, Func<string, bool> exists)
+        {
+            var path = file + ".bak";
+            for (var i = 2; exists(path); i++) path = file + ".bak" + i;
+            return path;
+        }
+
         /// <summary>The game path may use '/' (SOD.Common documents this); make it '\'.
         /// The "b" suffix for compressed saves does not matter for the mapping.</summary>
         public static string NormalizeGamePath(string path) => path?.Replace('/', '\\');

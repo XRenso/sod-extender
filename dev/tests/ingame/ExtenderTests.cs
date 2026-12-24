@@ -4,7 +4,8 @@ using SodExtender;
 using UnityEngine;
 using static SodDevBridge.Api;
 
-/// <summary>Needs the fixture mods deployed (TestBrokenLoad, TestBadPatch, TestThrowPatch, TestDisabled)
+/// <summary>Needs the fixture mods deployed (TestBrokenLoad, TestBadPatch, TestThrowPatch, TestThrowPrefix,
+/// TestThrowManual, TestDisabled)
 /// and a loaded save, because Player.Update runs only in gameplay.</summary>
 public static class ExtenderTests
 {
@@ -109,6 +110,57 @@ public static class ExtenderTests
         var overlap = Extender.Conflicts.FirstOrDefault(c => c.StartsWith("Player.Update"));
         Check(overlap != null && overlap.Contains("ExampleMod") && overlap.Contains("TestOverlap"),
             "no overlap report: " + string.Join("; ", Extender.Conflicts));
+    }
+
+    /// <summary>Fixture TestThrowPrefix. Without [Guard] GuardPatchMethods the game's method does not run.</summary>
+    public static IEnumerator TestThrowingPrefixKeepsGameMethod()
+    {
+        var mod = Find("TestThrowPrefix");
+        Check(mod != null, "fixture TestThrowPrefix is not deployed");
+        var calls = Counter("TestThrowPrefix.ThrowingPrefix");
+        mod.Instance.GetType().Assembly.GetType("TestThrowPrefix.ThrowingPrefix").GetField("Armed").SetValue(null, true);
+        for (var i = 1; i <= 5; i++)
+            Check(!string.IsNullOrEmpty(Toolbox.Instance.ToBase26(i)), $"the game's method did not run, call {i}");
+        Check(Counter("TestThrowPrefix.ThrowingPrefix") == calls + 5, "the prefix is not on the method any more: restart the game");
+        yield return WaitUntil(() => mod.State == ModState.Failed, 5f);
+        Check(mod.State == ModState.Failed && mod.Error.Contains("boom in prefix"), "not turned off: " + mod.Error);
+    }
+
+    /// <summary>Fixture TestThrowManual: its patch is made by hand in OnLoad.</summary>
+    public static IEnumerator TestPatchMadeInOnLoadIsGuarded()
+    {
+        var mod = Find("TestThrowManual");
+        Check(mod != null, "fixture TestThrowManual is not deployed");
+        for (var i = 0; i < 3; i++) Toolbox.Instance.AddZeros(1f, 2);
+        yield return WaitUntil(() => mod.State == ModState.Failed, 5f);
+        Check(mod.State == ModState.Failed && mod.Error.Contains("boom in manual patch"), "not turned off: " + mod.Error);
+    }
+
+    /// <summary>Loads a folder with a native DLL, a library that is already loaded and a second copy of ExampleMod.</summary>
+    public static void TestSecondCopyIsRefused()
+    {
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        var root = System.IO.Path.Combine(Application.persistentDataPath, "SodExtender", "test-mods");
+        var code = System.IO.Path.Combine(root, "Code");
+        var mods = (System.Collections.Generic.List<ModRecord>)typeof(Extender).GetField("_mods", Hidden).GetValue(null);
+        var before = mods.Count;
+        try
+        {
+            System.IO.Directory.CreateDirectory(code);
+            foreach (var dll in new[] { "dobby.dll", "0Harmony.dll" })
+                System.IO.File.Copy(System.IO.Path.Combine(BepInEx.Paths.BepInExAssemblyDirectory, dll), System.IO.Path.Combine(code, dll), true);
+            System.IO.File.Copy(System.IO.Path.Combine(Find("ExampleMod").Directory, "Code", "ExampleMod.dll"),
+                System.IO.Path.Combine(code, "ExampleMod.dll"), true);
+            typeof(Extender).GetMethod("LoadMod", Hidden).Invoke(null, new object[] { "TestSecondCopy", root, code });
+            var copy = Find("TestSecondCopy");
+            Check(copy.State == ModState.Failed && copy.Error.Contains("this mod is already loaded from"), "wrong result: " + copy.Error);
+            Check(Find("ExampleMod").State == ModState.Loaded, "the first copy was affected");
+        }
+        finally
+        {
+            if (mods.Count > before) mods.RemoveRange(before, mods.Count - before);
+            if (System.IO.Directory.Exists(root)) System.IO.Directory.Delete(root, true);
+        }
     }
 
     public static IEnumerator TestPatchRunsInGameplay()

@@ -45,7 +45,7 @@ Code mods are programs. They run with your user rights and without a sandbox. In
 
 ## Make a mod
 
-A code mod is a normal game mod folder with `ModSettings.txt` and a `Code/` folder. `Code/` holds one DLL with a `SodMod` class:
+A code mod is a normal game mod folder with `ModSettings.txt` and a `Code/` folder. `Code/` holds one DLL with a `SodMod` class, and the libraries it needs:
 
 ```csharp
 public class Mod : SodMod

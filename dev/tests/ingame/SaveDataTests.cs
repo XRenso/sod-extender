@@ -131,6 +131,27 @@ public static class SaveDataTests
         finally { Cleanup(); }
     }
 
+    public static void TestUnreadableFileIsKept()
+    {
+        try
+        {
+            var save = Path.Combine(Dir(), "keep.sodb");
+            var file = Path.ChangeExtension(save, ".sodmods");
+            foreach (var (text, backup) in new[] { ("not json {{", ".bak"), ("{\"format\":99,\"mods\":{}}", ".bak2") })
+            {
+                File.WriteAllText(file, text);
+                SaveStore.OnLoad(save);
+                SaveStore.OnSave(save);
+                Check(File.Exists(file + backup) && File.ReadAllText(file + backup) == text, "no copy " + backup);
+                Check(File.ReadAllText(file).Contains("\"TestSaveData\""), "new data not written");
+            }
+            SaveStore.OnLoad(save);
+            SaveStore.OnSave(save);
+            Check(!File.Exists(file + ".bak3"), "a good file must not be copied");
+        }
+        finally { SaveStore.OnLoad(null); Cleanup(); }
+    }
+
     public static void TestCorruptFileIsIgnored()
     {
         try

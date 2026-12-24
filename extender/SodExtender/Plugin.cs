@@ -11,7 +11,7 @@ namespace SodExtender
     /// picks this DLL (bundled or from the Workshop) and calls <see cref="Start"/>.</summary>
     public static class Plugin
     {
-        public const string Version = "0.4.1";
+        public const string Version = "0.4.2";
 
         /// <summary>The loader contract: Start(BasePlugin). Change only with a new loader; core.json "api" must match.</summary>
         public const int ApiMajor = 1;
@@ -21,6 +21,9 @@ namespace SodExtender
 
         /// <summary>Config sod.extender [Guard] DeferUnpatch, default true since 2026-11-17: see PatchGuard.Tick.</summary>
         internal static bool DeferUnpatch { get; private set; }
+
+        /// <summary>Config sod.extender [Guard] GuardPatchMethods, default true: see PatchGuard.ProtectPatchMethods.</summary>
+        internal static bool GuardPatchMethods { get; private set; }
 
         /// <summary>Where this core came from, for the report ("bundled" or "workshop ..."). Set by the loader.</summary>
         public static string Source { get; private set; } = "bundled";
@@ -39,6 +42,9 @@ namespace SodExtender
             DeferUnpatch = host.Config.Bind("Guard", "DeferUnpatch", true,
                 "Remove the patches of a mod turned off at run time only after 5 s of calm gameplay, not at once. " +
                 "An immediate unpatch during a save load could freeze the game. Set false for the old behaviour.").Value;
+            GuardPatchMethods = host.Config.Bind("Guard", "GuardPatchMethods", true,
+                "Catch errors inside each patch of a mod, so a broken mod cannot stop the game's own method " +
+                "or the patches of other mods. Set false if a mod works only without it.").Value;
             ConsoleWindow.Apply(host.Log, host.Config.Bind("Console", "Show", false,
                 "Show the black BepInEx log window. The log file is written either way. Works from the next start.").Value);
             if (host.Config.Bind("Compat", "PluginMods", true,

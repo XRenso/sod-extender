@@ -38,6 +38,8 @@ namespace SodExtender
         private static readonly List<string> _codeDirs = new();
         private static readonly HashSet<string> _keys = new(StringComparer.OrdinalIgnoreCase);
         private static readonly List<string> _conflicts = new();
+        /// <summary>The DLL with the SodMod class of each mod. A second copy of it must not load.</summary>
+        private static readonly Dictionary<Assembly, ModRecord> _modDlls = new();
         private static ManualLogSource _log;
 
         /// <summary>All code mods the extender tried to load, in load order.</summary>
@@ -106,17 +108,20 @@ namespace SodExtender
             var harmony = new Harmony(OwnerPrefix + key);
             try
             {
-                var assemblies = System.IO.Directory.GetFiles(code, "*.dll").Select(Assembly.LoadFrom).ToList();
+                var assemblies = LoadDlls(name, code, out var taken);
                 var modTypes = assemblies.SelectMany(a => a.GetTypes())
                     .Where(t => t.IsSubclassOf(typeof(SodMod)) && !t.IsAbstract).ToList();
+                if (modTypes.Count == 0 && taken != null) throw new InvalidOperationException(taken);
                 if (modTypes.Count != 1)
                     throw new InvalidOperationException($"expected 1 SodMod class, found {modTypes.Count}");
+                _modDlls[modTypes[0].Assembly] = record;
 
                 foreach (var assembly in assemblies)
                 {
-                    harmony.PatchAll(assembly);
                     PatchGuard.Register(assembly, record, harmony);
+                    PatchGuard.ProtectPatchMethods(assembly); // before PatchAll, see there
                 }
+                foreach (var assembly in assemblies) harmony.PatchAll(assembly);
                 PatchGuard.Protect(harmony);
 
                 var mod = (SodMod)Activator.CreateInstance(modTypes[0]);
@@ -128,6 +133,7 @@ namespace SodExtender
                 mod.Config = new BepInEx.Configuration.ConfigFile(ModConfig.PathFor(key), true);
                 record.Config = mod.Config;
                 mod.OnLoad();
+                PatchGuard.Protect(harmony); // patches the mod made by hand in OnLoad
 
                 record.Instance = mod;
                 record.State = ModState.Loaded;
@@ -138,12 +144,48 @@ namespace SodExtender
                 // Undo a partial load: a half-patched mod is worse than a missing mod.
                 var unpatch = TryUnpatch(harmony);
                 var cause = ex is TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                // Its own message does not name the missing DLL, the inner one does.
+                if (cause is ReflectionTypeLoadException types)
+                    cause = types.LoaderExceptions.FirstOrDefault(e => e != null) ?? cause;
                 record.Config = null; // the .cfg file stays on disk, the object is dropped
                 record.State = ModState.Failed;
                 record.Error = cause.GetType().Name + ": " + cause.Message + unpatch;
                 _log.LogError($"Mod {name} failed to load and is off: {cause}");
             }
         }
+
+        /// <summary>Loads the .NET DLLs of Code/. One process holds one DLL of a name, so a DLL that is already loaded
+        /// is not loaded again: a shared library is reused. taken = the reason, if the loaded one is another mod.</summary>
+        private static List<Assembly> LoadDlls(string mod, string code, out string taken)
+        {
+            taken = null;
+            var result = new List<Assembly>();
+            foreach (var path in System.IO.Directory.GetFiles(code, "*.dll"))
+            {
+                var file = Path.GetFileName(path);
+                var dll = CodeDll.Read(path);
+                if (dll == null)
+                {
+                    _log.LogInfo($"Mod {mod}: {file} is not a .NET DLL, the mod loads it itself");
+                    continue;
+                }
+                var loaded = Loaded(dll.Name);
+                if (loaded == null)
+                {
+                    result.Add(Assembly.LoadFrom(path));
+                    continue;
+                }
+                if (_modDlls.TryGetValue(loaded, out var other))
+                    taken = dll.TakenBy(loaded.ManifestModule.ModuleVersionId, other.Name, other.Directory);
+                else if (loaded.GetName().Version != dll.Version)
+                    _log.LogWarning($"Mod {mod} brings {dll.Name} {dll.Version}, but {loaded.GetName().Version} is already loaded and will be used");
+            }
+            return result;
+        }
+
+        private static Assembly Loaded(string name)
+            => AppDomain.CurrentDomain.GetAssemblies()
+                .FirstOrDefault(a => !a.IsDynamic && string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
 
         private static string TryUnpatch(Harmony harmony)
         {
@@ -180,6 +222,7 @@ namespace SodExtender
         }
 
         internal static void LogError(string message) => _log.LogError(message);
+        internal static void LogWarning(string message) => _log.LogWarning(message);
 
         private static void FindConflicts()
         {
@@ -220,7 +263,11 @@ namespace SodExtender
         /// <summary>Lets a mod ship its own dependency DLLs in Code/.</summary>
         private static Assembly ResolveFromModFolders(object sender, ResolveEventArgs args)
         {
-            var file = new AssemblyName(args.Name).Name + ".dll";
+            var name = new AssemblyName(args.Name).Name;
+            // Another version of a library that is already loaded: .NET refuses to load a second one.
+            var loaded = Loaded(name);
+            if (loaded != null) return loaded;
+            var file = name + ".dll";
             foreach (var dir in _codeDirs)
             {
                 var path = Path.Combine(dir, file);

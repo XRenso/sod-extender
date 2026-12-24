@@ -16,6 +16,9 @@ namespace SodExtender
         // All sections, including mods that are not installed now: they are kept on the next save.
         private static readonly Dictionary<string, ModSaveData> _sections = new();
 
+        // Files that exist but could not be read. Their data is not in _sections, so Write keeps a copy first.
+        private static readonly HashSet<string> _unread = new(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>The section of a mod. The same object stays valid across loads.</summary>
         public static ModSaveData For(string modName)
         {
@@ -34,7 +37,9 @@ namespace SodExtender
                 foreach (var s in _sections.Values) s.Clear();
                 var file = savePath == null ? null : SavePaths.ToModsPath(savePath);
                 if (file == null || !File.Exists(file)) return;
-                Read(file);
+                var full = Path.GetFullPath(file);
+                _unread.Add(full);
+                if (Read(file)) _unread.Remove(full);
             }
             catch (Exception ex)
             {
@@ -83,7 +88,7 @@ namespace SodExtender
             }
         }
 
-        private static void Read(string file)
+        private static bool Read(string file)
         {
             using var doc = JsonDocument.Parse(File.ReadAllBytes(file));
             var root = doc.RootElement;
@@ -92,7 +97,7 @@ namespace SodExtender
                 !root.TryGetProperty("mods", out var mods) || mods.ValueKind != JsonValueKind.Object)
             {
                 Extender.LogError($"Mod save data: '{file}' has an unknown format, ignored");
-                return;
+                return false;
             }
             foreach (var mod in mods.EnumerateObject())
             {
@@ -101,12 +106,27 @@ namespace SodExtender
                 foreach (var kv in mod.Value.EnumerateObject())
                     section.SetRaw(kv.Name, kv.Value.Clone());
             }
+            return true;
+        }
+
+        /// <summary>If the copy fails, this throws and Write does not touch the old file.</summary>
+        private static void KeepUnread(string file)
+        {
+            if (!_unread.Contains(file)) return;
+            if (File.Exists(file))
+            {
+                var backup = SavePaths.BackupPath(file, File.Exists);
+                File.Move(file, backup);
+                Extender.LogWarning($"Mod save data: the unreadable file is kept as '{backup}'");
+            }
+            _unread.Remove(file);
         }
 
         private static void Write(string file)
         {
             var folder = Path.GetDirectoryName(Path.GetFullPath(file));
             Directory.CreateDirectory(folder);
+            KeepUnread(Path.GetFullPath(file));
             var nonEmpty = _sections.Where(p => p.Value.Count > 0).OrderBy(p => p.Key, StringComparer.Ordinal).ToList();
             if (nonEmpty.Count == 0)
             {
